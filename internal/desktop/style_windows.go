@@ -77,7 +77,7 @@ var (
 // Table row heights at 96 DPI.
 const (
 	tableRowHeight    = 36
-	transferRowHeight = 44
+	transferRowHeight = 36
 	activityRowHeight = 32
 )
 
