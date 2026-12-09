@@ -35,7 +35,7 @@ func (a *App) noteConnectionResult(cfg config.Config, pair config.Pair, sum Summ
 		return
 	}
 	key := connectionScope(profile)
-	if sum.connectionLost || isConnectionFailure(err) {
+	if sum.connectionLost || a.serverUnavailable(pair, err) {
 		if a.offlineConnections == nil {
 			a.offlineConnections = make(map[string]bool)
 		}

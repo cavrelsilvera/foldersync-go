@@ -421,6 +421,8 @@ func pairState(s core.PairStatus) string {
 		return "Queued"
 	case s.NeedsConfirm:
 		return "Delete approval needed"
+	case !s.RetryAt.IsZero():
+		return unavailableState
 	case s.LastError != "":
 		return "Needs attention"
 	case !s.LastEnd.IsZero():
@@ -437,6 +439,8 @@ func pairDetail(p core.PairView) string {
 	}
 	if p.Disabled {
 		// keep the inactive line
+	} else if !p.Status.RetryAt.IsZero() && !p.Status.Running && !p.Status.Queued {
+		state = unavailableState + ": " + retryText(p.Status, time.Now()) + "\r\n" + p.Status.LastError
 	} else if p.Status.LastError != "" && !p.Status.Running && !p.Status.Queued {
 		state = p.Status.LastError
 	} else if !p.Status.LastEnd.IsZero() && !p.Status.Running && !p.Status.Queued {
@@ -588,5 +592,30 @@ func (d *desktop) tick() {
 		case activityTab:
 			d.activity.refresh(true)
 		}
+	}
+}
+
+const unavailableState = "Server unavailable"
+
+// retryText says when FolderSync checks the server again, such as
+// "retrying in 2 min (last tried 12:41)".
+func retryText(s core.PairStatus, now time.Time) string {
+	wait := s.RetryAt.Sub(now)
+	when := "retrying now"
+	switch {
+	case wait >= 90*time.Second:
+		when = fmt.Sprintf("retrying in %d min", int((wait+30*time.Second)/time.Minute))
+	case wait > time.Second:
+		when = fmt.Sprintf("retrying in %d s", int(wait.Round(time.Second)/time.Second))
+	}
+	return fmt.Sprintf("%s (last tried %s)", when, s.RetryTried.Local().Format("15:04"))
+}
+
+func (d *desktop) retrySelected() {
+	if pair, ok := d.selected(); ok {
+		if err := d.app.RetryNow(pair.ID); err != nil {
+			walk.MsgBox(d.window, "FolderSync", err.Error(), walk.MsgBoxIconWarning)
+		}
+		d.refresh()
 	}
 }

@@ -59,6 +59,7 @@ func Start(app *core.App) (*Server, error) {
 	mux.HandleFunc("GET /logfile", s.logFile)
 	mux.HandleFunc("POST /api/pairs/delete", s.pairDelete)
 	mux.HandleFunc("POST /api/pairs/sync", s.pairSync)
+	mux.HandleFunc("POST /api/pairs/retry", s.pairRetry)
 	mux.HandleFunc("POST /api/pairs/pause", s.pairPause)
 	mux.HandleFunc("POST /api/pairs/disable", s.pairDisable)
 	mux.HandleFunc("POST /api/pairs/sync-all", s.syncAll)
@@ -286,6 +287,15 @@ func (s *Server) pairSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, nil, s.app.SyncNow(in.ID, in.AllowDeletes))
+}
+
+func (s *Server) pairRetry(w http.ResponseWriter, r *http.Request) {
+	var in pairReq
+	if err := read(r, &in); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	reply(w, nil, s.app.RetryNow(in.ID))
 }
 
 func (s *Server) pairPause(w http.ResponseWriter, r *http.Request) {

@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/lxn/walk"
 	ui "github.com/lxn/walk/declarative"
@@ -34,6 +35,7 @@ type pairCard struct {
 	sync, edit, more, drop *walk.PushButton
 	open, enable, include  *walk.Action
 	review, clearNotice    *walk.Action
+	retry                  *walk.Action
 	shown                  pairCardView
 	selected               bool
 	colored                bool
@@ -52,6 +54,7 @@ type pairCardView struct {
 	disabled                   bool
 	canSync, canReview         bool
 	notice, paused             bool
+	retrying                   bool // waiting for the server to come back
 }
 
 const (
@@ -241,6 +244,7 @@ func (card *pairCard) attach(c *pairCards) {
 		action(&card.include, "Skip in Sync all", d.toggleIncluded)
 		action(&card.review, "Review deletes…", func() { d.syncSelected(true) })
 		action(&card.clearNotice, "Clear change notice", d.clearChangeNotice)
+		action(&card.retry, "Retry now", d.retrySelected)
 		card.more.SetContextMenu(menu)
 		card.more.Clicked().Attach(run(card.popupMore))
 	}
@@ -352,6 +356,8 @@ func (card *pairCard) show(v pairCardView, selected bool, c *pairCards) {
 	card.review.SetToolTip("Review why the deletion safety check stopped this pair. If you approve, FolderSync retries the sync and moves affected files to trash.")
 	card.clearNotice.SetEnabled(v.notice)
 	card.clearNotice.SetToolTip("Dismiss the local changes notice for this pair. Sync history and files stay as they are.")
+	card.retry.SetVisible(v.retrying)
+	card.retry.SetToolTip("Check the server again now instead of waiting for the next retry.")
 }
 
 // paint draws the card's four text lines: name and tags, the folder chips,
@@ -522,6 +528,8 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 	switch {
 	case pair.Disabled:
 		v.summary = "This pair does not sync until you set it to Active."
+	case !st.RetryAt.IsZero() && !st.Running && !st.Queued:
+		v.summary = retryText(st, time.Now())
 	case st.LastError != "" && !st.Running && !st.Queued:
 		v.summary = st.LastError
 	case !st.LastEnd.IsZero() && !st.Running && !st.Queued:
@@ -550,6 +558,7 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 	idle := !st.Queued && !st.Running && !appPaused
 	v.canSync = idle && !pair.Disabled
 	v.canReview = v.canSync && st.NeedsConfirm
+	v.retrying = !st.RetryAt.IsZero() && !pair.Disabled && !appPaused
 	v.notice = watch != nil && watch.changed.Load()
 	v.tip = pairDetail(pair)
 	if connection != "" {

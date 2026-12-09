@@ -20,7 +20,7 @@ func pairStatusColor(state string) (walk.Color, bool) {
 		return mutedText, true
 	case disabledState:
 		return inactiveInk, true
-	case "Delete approval needed":
+	case "Delete approval needed", unavailableState:
 		return warningInk, true
 	case "Needs attention":
 		return errorInk, true
