@@ -104,7 +104,7 @@ func TestSFTPRefusedResumeStartsAFreshPartialAndRemembersIt(t *testing.T) {
 			if err != nil || sum.Errors != 0 || sum.Uploaded != len(want) {
 				t.Fatalf("upload to a write-once server: %+v, %v\n%s", sum, err, text)
 			}
-			if refused.Load() != 1 || !strings.Contains(text, "could not resume DOC_PRT.7z.001; starting it again") ||
+			if refused.Load() != 1 || !strings.Contains(text, "started DOC_PRT.7z.001 again from the beginning") ||
 				!strings.Contains(text, "SSH_FX_PERMISSION_DENIED") {
 				t.Errorf("the refusal was not reported and remembered once (%d):\n%s", refused.Load(), text)
 			}

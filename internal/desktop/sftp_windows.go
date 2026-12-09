@@ -120,9 +120,14 @@ func (p *sftpPage) run(save bool) {
 				if result.Resume != "" {
 					p.showResume(result.Resume == "off")
 				}
-			} else if result.Fingerprint != "" {
-				// A separate line makes the fingerprint easy to copy.
-				text = strings.TrimSpace(strings.TrimSuffix(text, result.Fingerprint)) + "\r\n\r\n" + result.Fingerprint
+			} else {
+				if result.Fingerprint != "" {
+					// A separate line makes the fingerprint easy to copy.
+					text = strings.TrimSpace(strings.TrimSuffix(text, result.Fingerprint)) + "\r\n\r\n" + result.Fingerprint
+				}
+				if result.Detail != "" {
+					text += "\r\n\r\nDetails: " + result.Detail
+				}
 			}
 			p.message.SetText(text)
 			p.updateControls()

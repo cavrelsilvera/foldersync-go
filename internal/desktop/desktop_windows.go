@@ -440,9 +440,9 @@ func pairDetail(p core.PairView) string {
 	if p.Disabled {
 		// keep the inactive line
 	} else if !p.Status.RetryAt.IsZero() && !p.Status.Running && !p.Status.Queued {
-		state = unavailableState + ": " + retryText(p.Status, time.Now()) + "\r\n" + p.Status.LastError
+		state = unavailableState + ": " + retryText(p.Status, time.Now()) + "\r\n" + errorText(p.Status) + "\r\nDetails: " + p.Status.LastError
 	} else if p.Status.LastError != "" && !p.Status.Running && !p.Status.Queued {
-		state = p.Status.LastError
+		state = errorText(p.Status) + "\r\nDetails: " + p.Status.LastError
 	} else if !p.Status.LastEnd.IsZero() && !p.Status.Running && !p.Status.Queued {
 		sum := p.Status.Summary
 		label := "Last run"
@@ -618,4 +618,12 @@ func (d *desktop) retrySelected() {
 		}
 		d.refresh()
 	}
+}
+
+// errorText is the last error in plain words when FolderSync knows it.
+func errorText(s core.PairStatus) string {
+	if s.ErrorText != "" {
+		return s.ErrorText
+	}
+	return s.LastError
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"time"
 
@@ -23,8 +24,10 @@ type SFTPInput struct {
 }
 
 type SFTPDiagnosis struct {
-	OK          bool   `json:"ok"`
-	Error       string `json:"error,omitempty"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+	// Detail is the original error when Error was put in plain words.
+	Detail      string `json:"detail,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	// Resume is "on", "off" or "" when the test could not tell.
 	Resume     string `json:"resume,omitempty"`
@@ -112,7 +115,12 @@ func (a *App) TestSFTP(ctx context.Context, input SFTPInput) SFTPDiagnosis {
 	defer cancel()
 	c, err := sshfs.New(ctx, server.Address, server.Username, pass, server.Fingerprint)
 	if err != nil {
-		result := SFTPDiagnosis{Error: err.Error()}
+		host, _, _ := net.SplitHostPort(server.Address)
+		f := Describe(err, Where{Host: host})
+		result := SFTPDiagnosis{Error: f.Text(), Detail: f.Detail}
+		if f.Generic {
+			result = SFTPDiagnosis{Error: err.Error()}
+		}
 		var key *sshfs.HostKeyError
 		if errors.As(err, &key) {
 			result.Fingerprint = key.Offered

@@ -531,7 +531,7 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 	case !st.RetryAt.IsZero() && !st.Running && !st.Queued:
 		v.summary = retryText(st, time.Now())
 	case st.LastError != "" && !st.Running && !st.Queued:
-		v.summary = st.LastError
+		v.summary = errorText(st)
 	case !st.LastEnd.IsZero() && !st.Running && !st.Queued:
 		sum := st.Summary
 		v.summary = fmt.Sprintf("%s: %d up, %d down, %d moved to trash, %d conflicts, %d warnings.",

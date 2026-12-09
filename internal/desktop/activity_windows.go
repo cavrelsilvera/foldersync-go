@@ -344,6 +344,10 @@ func parseActivityEntry(line string) (activityEntry, bool) {
 		return activityEntry{}, false
 	}
 	pair, message, ok := strings.Cut(line[27:], "] ")
+	// The technical text stays in the log file and the details pane.
+	if plain, _, found := strings.Cut(message, " (details: "); found {
+		message = plain
+	}
 	if pair == "" {
 		pair = "FolderSync"
 	}

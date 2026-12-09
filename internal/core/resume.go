@@ -192,7 +192,7 @@ func (r *run) uploadTemp(rel, dir string, f *os.File, size int64, date time.Time
 		// A write-once server, or one that still holds the lost session's handle.
 		r.stopUploadResume(reopen.Reason())
 		r.abandon(tmp)
-		r.info("could not resume %s; starting it again", rel)
+		r.info("This server doesn't allow resuming an interrupted upload, so FolderSync started %s again from the beginning (details: %s)", rel, reopen.Reason())
 		tmp = path.Join(dir, r.newFreshPartial(rel))
 		sent.Store(0)
 		first = true

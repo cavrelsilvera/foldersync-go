@@ -63,14 +63,16 @@ type App struct {
 }
 
 type PairStatus struct {
-	Running      bool      `json:"running"`
-	Automatic    bool      `json:"automatic,omitempty"` // current or last sync
-	LastStart    time.Time `json:"lastStart"`
-	LastEnd      time.Time `json:"lastEnd"`
-	LastError    string    `json:"lastError"`
-	NeedsConfirm bool      `json:"needsConfirm"` // stopped by the delete safety check
-	Summary      Summary   `json:"summary"`
-	Queued       bool      `json:"queued"`
+	Running   bool      `json:"running"`
+	Automatic bool      `json:"automatic,omitempty"` // current or last sync
+	LastStart time.Time `json:"lastStart"`
+	LastEnd   time.Time `json:"lastEnd"`
+	LastError string    `json:"lastError"`
+	// ErrorText is LastError in plain words, with what the user can do.
+	ErrorText    string  `json:"errorText,omitempty"`
+	NeedsConfirm bool    `json:"needsConfirm"` // stopped by the delete safety check
+	Summary      Summary `json:"summary"`
+	Queued       bool    `json:"queued"`
 	// RetryAt: the last run found the server unavailable; FolderSync checks
 	// again at this time. RetryTried is when it last tried.
 	RetryAt    time.Time `json:"retryAt"`
@@ -318,7 +320,7 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 	defer a.mu.Unlock()
 	a.runningID, a.runCancel = "", nil
 	s.Running, s.LastEnd, s.Summary = false, time.Now(), sum
-	s.LastError, s.NeedsConfirm = "", false
+	s.LastError, s.ErrorText, s.NeedsConfirm = "", "", false
 	if a.pauseInterrupted {
 		a.pauseInterrupted = false
 		if stopped && a.hold[pick.ID] == 0 {
@@ -331,6 +333,7 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 	}
 	if err != nil && !stopped {
 		s.LastError = err.Error()
+		s.ErrorText = Describe(err, a.where(cfg, *pick)).Text()
 		var md *MassDeleteError
 		s.NeedsConfirm = errors.As(err, &md)
 	}
@@ -429,7 +432,7 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	if err != nil {
 		if ctx.Err() == nil {
 			a.noteConnectionResult(cfg, pair, Summary{}, err)
-			a.Log(pair.Name, "error", err.Error())
+			a.logError(cfg, pair, err)
 		}
 		return Summary{}, err
 	}
@@ -440,7 +443,7 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	}
 	a.noteConnectionResult(cfg, pair, sum, err)
 	if err != nil {
-		a.Log(pair.Name, "error", err.Error())
+		a.logError(cfg, pair, err)
 		return sum, err
 	}
 	runLabel := "sync"
