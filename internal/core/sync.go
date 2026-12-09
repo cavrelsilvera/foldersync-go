@@ -200,7 +200,9 @@ type run struct {
 	uploading      map[*atomic.Int64]int64 // bytes sent and size of running uploads
 	fresh          map[string]string       // partials that replaced ones the server would not reopen
 	opts           runOptions
-	abandoned      []string // server partials to delete at the end of the run
+	abandoned      []string      // server partials to delete at the end of the run
+	join           joinState     // local files that joined the running sync
+	done           chan struct{} // closed when the run ends
 }
 
 // touch tells the watcher that the run itself changes a local path, so the
@@ -257,7 +259,12 @@ func syncPairWithOptions(ctx context.Context, pair config.Pair, machine string, 
 		logf(level, msg)
 	}
 	r := &run{ctx: ctx, pair: pair, mode: mode, machine: machine, c: c, db: db, logf: log, transfers: monitor,
-		stamp: time.Now().Format("20060102-150405"), made: map[string]bool{}, opts: opts}
+		stamp: time.Now().Format("20060102-150405"), made: map[string]bool{}, opts: opts, done: make(chan struct{})}
+	defer func() {
+		close(r.done)
+		r.closeJoin()
+		monitor.endRun(pair.ID)
+	}()
 	if pair.Protocol() == config.ProtocolSFTP {
 		r.resume, _ = c.(remote.Resumable)
 		if r.resume != nil {
@@ -402,13 +409,25 @@ func (r *run) execute() error {
 		}
 	}
 
+	var planned int64
+	for _, a := range files {
+		switch {
+		case a.k == kUpload && a.l != nil:
+			planned += a.l.Size
+		case a.k == kDownload && a.r != nil:
+			planned += a.r.Size
+		}
+	}
+	r.transfers.beginRun(r.pair.ID, planned)
+	r.openJoin(files, rs.items, state, blocked)
+
 	if r.resume != nil && r.pair.UploadLimit() > 1 {
-		files = r.transferBatch(files, r.pair.UploadLimit(), func(a fileAction) bool { return a.k == kUpload })
+		files = r.transferBatch(files, r.pair.UploadLimit(), func(a fileAction) bool { return a.k == kUpload }, true)
 	}
 	if r.resume != nil && r.pair.DownloadLimit() > 1 {
 		files = r.transferBatch(files, r.pair.DownloadLimit(), func(a fileAction) bool {
 			return a.k == kDownload && r.independentDownload(a, ls.linkDirs)
-		})
+		}, false)
 	}
 	for _, a := range files {
 		if err := r.ctx.Err(); err != nil {
@@ -416,6 +435,7 @@ func (r *run) execute() error {
 		}
 		r.applyFile(a)
 	}
+	r.drainJoined()
 	if err := r.stopNotice(); err != nil {
 		return err
 	}
@@ -450,7 +470,9 @@ func (r *run) independentDownload(a fileAction, linkedDirs []string) bool {
 	return err == nil && fi.Mode().IsRegular() && (!r.pair.PreserveHardlinks || fsx.Links(r.abs(a.rel), fi) <= 1)
 }
 
-func (r *run) transferBatch(files []fileAction, limit int, include func(fileAction) bool) []fileAction {
+// With joined set, workers that run out of files take uploads that joined
+// the run meanwhile.
+func (r *run) transferBatch(files []fileAction, limit int, include func(fileAction) bool, joined bool) []fileAction {
 	jobs := make(chan fileAction, len(files))
 	rest := files[:0]
 	for _, a := range files {
@@ -467,6 +489,13 @@ func (r *run) transferBatch(files []fileAction, limit int, include func(fileActi
 			for a := range jobs {
 				if r.ctx.Err() != nil {
 					return
+				}
+				r.applyFile(a)
+			}
+			for joined && r.ctx.Err() == nil {
+				a, ok := r.nextJoined()
+				if !ok {
+					break
 				}
 				r.applyFile(a)
 			}

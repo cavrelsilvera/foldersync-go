@@ -251,3 +251,13 @@ func (d *desktop) saveWindowLayout() error {
 	}
 	return os.Rename(tmp, file)
 }
+
+// returnFromTray shows the window without counting the resizes on the way
+// as the user's, then fits the width again if the user never sized it.
+func (d *desktop) returnFromTray(show func()) {
+	d.layout.adjusting = true
+	show()
+	d.layout.adjusting = false
+	d.noteSize()
+	d.fitWidth()
+}

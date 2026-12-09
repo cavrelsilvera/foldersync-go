@@ -12,6 +12,7 @@ import (
 type runOptions struct {
 	noUploadResume      bool
 	uploadResumeRefused func()
+	join                <-chan struct{} // local changes settled during the run
 }
 
 // ResetUploadResume lets uploads to an SFTP connection resume partial files again.
