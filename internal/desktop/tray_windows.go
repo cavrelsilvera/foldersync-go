@@ -3,9 +3,11 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"unsafe"
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+	"golang.org/x/sys/windows"
 )
 
 type desktopTray struct {
@@ -16,6 +18,7 @@ type desktopTray struct {
 	notify          *walk.NotifyIcon
 	look            trayLook
 	ring            *walk.Icon // the sync ring for look
+	light           bool       // the taskbar theme, read at start and on change
 }
 
 func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error) {
@@ -30,7 +33,8 @@ func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error)
 		}
 	}()
 	tray := &desktopTray{window: window, setVisible: notify.SetVisible}
-	tray.notify = notify
+	tray.notify, tray.light = notify, taskbarIsLight()
+	watchSettings(window, tray.settingChanged)
 	if !tray.updateIcon() {
 		if err := notify.SetIcon(icon); err != nil {
 			return nil, err
@@ -128,7 +132,7 @@ func (t *desktopTray) updateIcon() bool {
 	if t.notify == nil {
 		return false
 	}
-	look := currentTrayLook()
+	look := trayLook{dpi: taskbarDPI(), light: t.light}
 	if t.ring != nil && look == t.look {
 		return true
 	}
@@ -145,4 +149,38 @@ func (t *desktopTray) updateIcon() bool {
 	}
 	t.look, t.ring = look, icon
 	return true
+}
+
+// settingChanged follows the theme and DPI broadcasts Windows sends to
+// top-level windows.
+func (t *desktopTray) settingChanged(msg uint32, area string) {
+	if msg == win.WM_SETTINGCHANGE {
+		if area != "ImmersiveColorSet" {
+			return
+		}
+		t.light = taskbarIsLight()
+	}
+	t.updateIcon()
+}
+
+// watchSettings passes WM_SETTINGCHANGE, WM_DPICHANGED and WM_DISPLAYCHANGE
+// to changed, then on to walk's own handling.
+func watchSettings(window *walk.MainWindow, changed func(msg uint32, area string)) {
+	hwnd := window.Handle()
+	var previous uintptr
+	proc := windows.NewCallback(func(h win.HWND, msg uint32, wParam, lParam uintptr) uintptr {
+		result := win.CallWindowProc(previous, h, msg, wParam, lParam)
+		switch msg {
+		case win.WM_SETTINGCHANGE:
+			area := ""
+			if lParam != 0 {
+				area = windows.UTF16PtrToString(*(**uint16)(unsafe.Pointer(&lParam)))
+			}
+			changed(msg, area)
+		case win.WM_DPICHANGED, win.WM_DISPLAYCHANGE:
+			changed(msg, "")
+		}
+		return result
+	})
+	previous = win.SetWindowLongPtr(hwnd, win.GWLP_WNDPROC, proc)
 }

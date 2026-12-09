@@ -37,8 +37,9 @@ func traySize(dpi int) int {
 	return traySizes[len(traySizes)-1]
 }
 
-// taskbarIsLight reads the theme Windows uses for the taskbar.
-func taskbarIsLight() bool {
+// taskbarIsLight reads the theme Windows uses for the taskbar. It runs at
+// start and when Windows announces a theme change, never on a timer.
+var taskbarIsLight = func() bool {
 	key, err := registry.OpenKey(registry.CURRENT_USER,
 		`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
 	if err != nil {
@@ -67,13 +68,13 @@ func trayIcon(look trayLook) (*walk.Icon, error) {
 	return walk.NewIconFromImageForDPI(img, look.dpi)
 }
 
-// currentTrayLook reads the taskbar's DPI and theme.
-func currentTrayLook() trayLook {
+// taskbarDPI returns the DPI of the taskbar, where the tray icon is drawn.
+func taskbarDPI() int {
 	dpi := 96
 	if taskbar := win.FindWindow(syscall.StringToUTF16Ptr("Shell_TrayWnd"), nil); taskbar != 0 {
 		if d := int(win.GetDpiForWindow(taskbar)); d > 0 {
 			dpi = d
 		}
 	}
-	return trayLook{dpi: dpi, light: taskbarIsLight()}
+	return dpi
 }
