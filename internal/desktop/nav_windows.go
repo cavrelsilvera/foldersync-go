@@ -26,6 +26,7 @@ type navRail struct {
 	body    *walk.Font
 	strong  *walk.Font
 	title   *walk.Font
+	logo    railLogo
 }
 
 // Rail geometry at 96 DPI.
@@ -67,6 +68,7 @@ func (n *navRail) attach(window *walk.MainWindow) {
 				font.Dispose()
 			}
 		}
+		n.logo.dispose()
 	})
 	n.control.MouseDown().Attach(func(x, y int, button walk.MouseButton) {
 		if button != walk.LeftButton {
@@ -151,8 +153,14 @@ func (n *navRail) paint(canvas *walk.Canvas, _ walk.Rectangle) error {
 	fillRect(canvas, bounds, base200)
 	fillRect(canvas, walk.Rectangle{X: bounds.Width - 1, Y: 0, Width: 1, Height: bounds.Height}, base300)
 	pad := scalePixels(20, dpi)
-	drawText(canvas, "FolderSync", n.title, contentInk,
-		walk.Rectangle{X: pad, Y: scalePixels(20, dpi), Width: bounds.Width - 2*pad, Height: scalePixels(32, dpi)}, walk.TextVCenter)
+	header := walk.Rectangle{X: pad, Y: scalePixels(20, dpi), Width: bounds.Width - 2*pad, Height: scalePixels(32, dpi)}
+	if logo := n.logo.at(dpi, contentInk); logo != nil {
+		size := n.logo.size
+		canvas.DrawImagePixels(logo, walk.Point{X: header.X, Y: header.Y + (header.Height-size.Height)/2})
+		shift := size.Width + scalePixels(8, dpi)
+		header.X, header.Width = header.X+shift, header.Width-shift
+	}
+	drawText(canvas, "FolderSync", n.title, contentInk, header, walk.TextVCenter)
 	for i, title := range n.titles {
 		item := n.itemRect(i, bounds.Width, dpi)
 		font, ink := n.body, contentInk
