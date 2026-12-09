@@ -251,7 +251,7 @@ func (d *desktop) tabChanged() {
 	case transfersTab:
 		d.transfers.refresh()
 	case activityTab:
-		d.activity.refresh(false)
+		d.activity.refresh(d.activity.loaded) // reread only when the log grew
 	}
 }
 

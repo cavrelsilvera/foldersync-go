@@ -59,6 +59,15 @@ func (n *navRail) attach(window *walk.MainWindow) {
 	for _, ref := range n.refs {
 		n.pages = append(n.pages, *ref)
 	}
+	// Without WS_CLIPCHILDREN a container fills its background over its
+	// children before they paint, which shows as a flash on every page switch.
+	clipChildren(window.Handle())
+	if len(n.pages) > 0 {
+		clipChildren(n.pages[0].Parent().Handle())
+	}
+	for _, page := range n.pages {
+		clipChildren(page.Handle())
+	}
 	n.body, _ = walk.NewFont("Segoe UI", 10, 0)
 	n.strong, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
 	n.title, _ = walk.NewFont(titleFamily(), 16, 0)
@@ -113,13 +122,15 @@ func (n *navRail) SetCurrentIndex(index int) error {
 		return nil
 	}
 	// Show the new page before hiding the old one, so focus never lands
-	// nowhere. Suspended, the window never lays out both pages at once,
-	// which would grow it to fit their sum.
-	form := n.control.Form()
-	form.SetSuspended(true)
+	// nowhere. Suspended, the page area never lays out both pages at once,
+	// which would grow the window to fit their sum, and draws nothing until
+	// the swap is done. Then it paints once, children included.
+	host := n.pages[index].Parent()
+	host.SetSuspended(true)
 	n.pages[index].SetVisible(true)
 	n.pages[n.current].SetVisible(false)
-	form.SetSuspended(false)
+	host.SetSuspended(false)
+	win.RedrawWindow(host.Handle(), nil, 0, win.RDW_INVALIDATE|win.RDW_ERASE|win.RDW_ALLCHILDREN|win.RDW_UPDATENOW)
 	n.current = index
 	n.control.Invalidate()
 	n.describe()
@@ -202,4 +213,9 @@ func paintFocusOutline(canvas *walk.Canvas, rect walk.Rectangle, dpi int) {
 // uses the keyboard, not after a mouse click.
 func (n *navRail) focusCuesShown() bool {
 	return win.SendMessage(n.control.Handle(), win.WM_QUERYUISTATE, 0, 0)&win.UISF_HIDEFOCUS == 0
+}
+
+func clipChildren(hwnd win.HWND) {
+	style := win.GetWindowLong(hwnd, win.GWL_STYLE)
+	win.SetWindowLong(hwnd, win.GWL_STYLE, style|win.WS_CLIPCHILDREN)
 }
