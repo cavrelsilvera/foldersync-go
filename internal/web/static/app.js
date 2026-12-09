@@ -33,7 +33,7 @@ function ago(t) {
   if (s < 90) return Math.round(s) + ' seconds ago';
   if (s < 5400) return Math.round(s / 60) + ' minutes ago';
   if (s < 129600) return Math.round(s / 3600) + ' hours ago';
-  return new Date(t).toLocaleString();
+  return new Date(t).toLocaleString([], { hour12: true });
 }
 
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
@@ -79,7 +79,7 @@ function retrying(st) { return st.retryAt && !st.retryAt.startsWith('0001'); }
 function retryText(st) {
   const wait = (new Date(st.retryAt) - Date.now()) / 1000;
   const when = wait >= 90 ? 'retrying in ' + Math.round(wait / 60) + ' min' : wait > 1 ? 'retrying in ' + Math.round(wait) + ' s' : 'retrying now';
-  return when + ' (last tried ' + new Date(st.retryTried).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')';
+  return when + ' (last tried ' + new Date(st.retryTried).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) + ')';
 }
 
 async function act(what, body) {
@@ -241,7 +241,7 @@ function renderLog() {
   if (!rows.length) { box.append(el('div', { class: 'muted pad' }, 'No activity yet.')); return; }
   for (const l of rows) {
     box.append(el('div', { class: 'line ' + l.level },
-      el('span', { class: 'muted' }, new Date(l.time).toLocaleTimeString()),
+      el('span', { class: 'muted' }, new Date(l.time).toLocaleTimeString([], { hour12: true })),
       el('span', { class: 'muted p' }, l.pair), el('span', { class: 'm' }, l.msg)));
   }
 }
