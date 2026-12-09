@@ -39,6 +39,7 @@ const (
 )
 
 type desktop struct {
+	tray         *desktopTray            // nil without a notification area
 	runEstimates map[string]*runEstimate // running syncs, for their percentage and time left
 	app          *core.App
 	window       *walk.MainWindow
@@ -110,6 +111,7 @@ func Run(app *core.App, startInTray bool) error {
 	}
 	defer win.KillTimer(handle, timer)
 	app.StartWithAutomaticSync(time.Minute)
+	d.tray = tray
 	if tray != nil {
 		tray.restoring = d.returnFromTray
 	}
@@ -342,6 +344,9 @@ func (d *desktop) refresh() {
 	d.state.SetText(state)
 	d.add.SetEnabled(d.hasNASConnection())
 	d.syncAll.SetEnabled(available > 0 && !paused)
+	if d.tray != nil {
+		d.tray.setStatus(trayStatusFor(d.pairs, paused, d.trayActivityNow()))
+	}
 	d.updateSelection()
 }
 
