@@ -153,6 +153,9 @@ func TestTrayMinimizesAndRestoresWindow(t *testing.T) {
 		message, _, _ := strings.Cut(err.Error(), "\n")
 		t.Fatalf("could not install the icon in the Windows notification area: %s", message)
 	}
+	if tray.ring == nil || tray.look.dpi == 0 {
+		t.Fatal("the tray did not load the sync ring icon")
+	}
 
 	window.Show()
 	win.ShowWindow(window.Handle(), win.SW_MINIMIZE)
