@@ -116,7 +116,7 @@ func (p *pairEditor) foldersPage() ui.TabPage {
 			ui.Label{Text: "Pair name", Row: 0},
 			ui.LineEdit{AssignTo: &p.name, Text: p.original.Name, Row: 0, Column: 1, ColumnSpan: 2, ToolTipText: "Name used in Folder pairs, Transfers, and Activity."},
 			ui.Label{Text: "Local folder", Row: 1},
-			ui.LineEdit{AssignTo: &p.local, Text: p.original.Local, Row: 1, Column: 1, ToolTipText: "Folder on this computer to sync with the remote folder."},
+			ui.LineEdit{AssignTo: &p.local, Text: p.original.Local, Row: 1, Column: 1, ToolTipText: `Folder on this computer, or a network folder such as \\server\share\folder, to sync with the remote folder.`},
 			ui.PushButton{AssignTo: &p.localBrowse, Text: "Browse…", Row: 1, Column: 2, OnClicked: p.browseLocal},
 		}},
 		ui.GroupBox{Title: "Remote server", Layout: ui.Grid{Columns: 3, Spacing: 8}, Children: []ui.Widget{

@@ -121,7 +121,7 @@ func globExpr(glob string) string {
 			if class[0] == '!' {
 				class = "^" + class[1:]
 			}
-			b.WriteString("[" + strings.ReplaceAll(class, `\`, `\`) + "]")
+			b.WriteString("[" + strings.ReplaceAll(class, `\`, `\\`) + "]")
 			i += end + 1
 		default:
 			b.WriteString(regexp.QuoteMeta(string(c)))

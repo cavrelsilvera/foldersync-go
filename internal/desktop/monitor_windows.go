@@ -3,6 +3,8 @@ package desktop
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -72,6 +74,8 @@ type directoryWatch struct {
 	notificationsLost atomic.Bool
 	events            atomic.Uint64 // batches with a relevant change
 	filter            atomic.Pointer[config.Filter]
+	polling           atomic.Bool  // a network folder, also checked every shareCheckInterval
+	watchLost         atomic.Bool  // the share stopped sending change notifications
 	lastEvent         atomic.Int64 // UnixNano of the latest such batch
 }
 
@@ -92,9 +96,24 @@ func startDirectoryWatch(path string) *directoryWatch {
 			windows.CloseHandle(stop)
 			w.stopEvent = 0
 		}()
-		if err := w.listen(stop); err != nil {
-			w.setError(err)
+		if !networkFolder(path) {
+			if err := w.listen(stop); err != nil {
+				w.setError(err)
+			}
+			return
 		}
+		// A share can drop its notifications or never send them, so a
+		// periodic check runs beside the watch and takes over if it fails.
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := w.listen(stop); err != nil {
+				w.watchLost.Store(true)
+			}
+		}()
+		w.poll(stop)
+		wg.Wait()
 	}()
 	return w
 }
@@ -113,20 +132,6 @@ func (w *directoryWatch) stop() {
 }
 
 func (w *directoryWatch) listen(stop windows.Handle) error {
-	volume := filepath.VolumeName(w.path)
-	const uncPrefix = "\\\\"
-	const longPrefix = "\\\\?\\"
-	if strings.HasPrefix(volume, uncPrefix) && (!strings.HasPrefix(volume, longPrefix) ||
-		strings.HasPrefix(strings.ToUpper(volume), longPrefix+"UNC\\")) {
-		return errors.New("folder monitoring is available for local drives")
-	}
-	root, err := windows.UTF16PtrFromString(volume + string(filepath.Separator))
-	if err != nil {
-		return err
-	}
-	if windows.GetDriveType(root) == windows.DRIVE_REMOTE {
-		return errors.New("folder monitoring is available for local drives")
-	}
 	name, err := windows.UTF16PtrFromString(w.path)
 	if err != nil {
 		return err
@@ -268,6 +273,10 @@ func (w *directoryWatch) label() string {
 		return localChangesDetected
 	case w.failure.Load() != nil:
 		return "Unavailable"
+	case w.armed.Load() && w.watchLost.Load():
+		return "Checking the network folder every 30 s"
+	case w.armed.Load() && w.polling.Load():
+		return "Watching the network folder, also checked every 30 s"
 	case w.armed.Load():
 		return "Watching"
 	default:
@@ -287,4 +296,83 @@ func (w *directoryWatch) filtered(rel string) bool {
 	}
 	fi, err := os.Stat(filepath.Join(w.path, filepath.FromSlash(rel)))
 	return err == nil && !fi.IsDir()
+}
+
+// shareCheckInterval is how often a network folder is compared with its
+// last listing, in case the share sends no change notifications.
+var shareCheckInterval = 30 * time.Second
+
+// networkFolder reports whether path is on a share: \server\share,
+// \?\UNC\..., or a mapped network drive.
+func networkFolder(path string) bool {
+	volume := filepath.VolumeName(path)
+	upper := strings.ToUpper(volume)
+	if strings.HasPrefix(upper, `\\?\UNC\`) || strings.HasPrefix(volume, `\\`) && !strings.HasPrefix(volume, `\\?\`) && !strings.HasPrefix(volume, `\\.\`) {
+		return true
+	}
+	root, err := windows.UTF16PtrFromString(volume + `\`)
+	return err == nil && windows.GetDriveType(root) == windows.DRIVE_REMOTE
+}
+
+// poll compares the folder with its last listing until stop is set. A
+// difference counts as a change; an unreachable share shows as unavailable
+// until it answers again.
+func (w *directoryWatch) poll(stop windows.Handle) {
+	w.polling.Store(true)
+	last, err := w.listing()
+	for {
+		if err != nil {
+			w.setError(fmt.Errorf("the network folder is not reachable (%w)", err))
+		} else {
+			w.failure.Store(nil)
+			w.armed.Store(true)
+		}
+		if event, _ := windows.WaitForSingleObject(stop, uint32(shareCheckInterval/time.Millisecond)); event != uint32(windows.WAIT_TIMEOUT) {
+			return
+		}
+		next, nextErr := w.listing()
+		if nextErr == nil && err == nil && next != last {
+			w.markChanged()
+		}
+		if nextErr == nil {
+			last = next
+		}
+		err = nextErr
+	}
+}
+
+// listing fingerprints the names, sizes and dates under the folder that
+// take part in a sync.
+func (w *directoryWatch) listing() (uint64, error) {
+	h := fnv.New64a()
+	var walk func(dir, rel string) error
+	walk = func(dir, rel string) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			crel := name
+			if rel != "" {
+				crel = rel + "/" + name
+			}
+			if core.IsIgnoredSyncName(name) || w.filter.Load().Ignored(crel) {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				continue // removed while listing
+			}
+			fmt.Fprintf(h, "%s\x00%d\x00%d\x00%t\n", crel, info.Size(), info.ModTime().UnixNano(), entry.IsDir())
+			if entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
+				if err := walk(filepath.Join(dir, name), crel); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	err := walk(w.path, "")
+	return h.Sum64(), err
 }
