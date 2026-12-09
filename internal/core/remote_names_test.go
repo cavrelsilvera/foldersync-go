@@ -50,7 +50,7 @@ func TestSafeRemoteName(t *testing.T) {
 // put the download outside the sync folder, so the scan must skip it.
 func TestScanRemoteSkipsNamesThatLeaveTheSyncFolder(t *testing.T) {
 	c := namesClient{names: []string{"ok.txt", `..\..\Startup\evil.cmd`, `sub\x.txt`}}
-	sc, err := scanRemote(context.Background(), c, "/root")
+	sc, err := scanRemote(context.Background(), c, "/root", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -50,7 +50,7 @@ func (r *run) openJoin(files []fileAction, remote map[string]ritem, state map[st
 
 // takeLocalChanges queues uploads for local files the run does not cover yet.
 func (r *run) takeLocalChanges() {
-	ls, err := scanLocal(r.ctx, r.pair.Local, r.pair.FollowLinks)
+	ls, err := scanLocal(r.ctx, r.pair.Local, r.pair.FollowLinks, r.filter)
 	if err != nil {
 		return // the follow-up run reports it
 	}

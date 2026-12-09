@@ -215,7 +215,7 @@ func (a *App) movePair(ctx context.Context, old, p config.Pair) error {
 	if blocked := checkRemoteMove(ctx, c, old.Remote, p.Remote); blocked != "" {
 		return errors.New("cannot move: " + blocked)
 	}
-	before, err := scanRemote(ctx, c, old.Remote)
+	before, err := scanRemote(ctx, c, old.Remote, nil)
 	if err != nil {
 		return err
 	}
@@ -238,7 +238,7 @@ func (a *App) movePair(ctx context.Context, old, p config.Pair) error {
 	// The server may label moved files with new version tags. Files whose size
 	// and time are the same as before the move are the same files, so their
 	// sync state follows the new tag instead of forcing a download.
-	if after, err := scanRemote(ctx, c, p.Remote); err == nil {
+	if after, err := scanRemote(ctx, c, p.Remote, nil); err == nil {
 		state, _ := a.db.Load(p.ID)
 		for rel, rec := range state {
 			b, okB := before.items[rel]

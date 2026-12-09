@@ -88,7 +88,7 @@ func scanDateMigrationRoot(ctx context.Context, c remote.Client, root string) (*
 	if !entry.IsDir || entry.Unsupported {
 		return nil, fmt.Errorf("%s must be a folder", root)
 	}
-	return scanRemote(ctx, c, root)
+	return scanRemote(ctx, c, root, nil)
 }
 
 func migrateWebDAVDate(ctx context.Context, source remote.Client, target *sshfs.Client, oldPath, newPath string, original, current ritem) (bool, error) {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"foldersync/internal/config"
 	"foldersync/internal/fsx"
 	"foldersync/internal/remote"
 )
@@ -131,7 +132,7 @@ func isLink(lfi, fi os.FileInfo) bool {
 // scanLocal walks a folder. With follow set it walks into linked folders and
 // reads linked files as regular content. A read error stops the scan, because
 // a folder that cannot be read must never look like a folder that was emptied.
-func scanLocal(ctx context.Context, root string, follow bool) (*localScan, error) {
+func scanLocal(ctx context.Context, root string, follow bool, filter *config.Filter) (*localScan, error) {
 	rfi, err := os.Stat(root)
 	if err != nil {
 		return nil, fmt.Errorf("local folder %s is not available: %w", root, err)
@@ -177,6 +178,9 @@ func scanLocal(ctx context.Context, root string, follow bool) (*localScan, error
 			if rel != "" {
 				crel = rel + "/" + name
 			}
+			if filter.Skip(crel, true) {
+				continue // Ignore; Only include is checked for files below
+			}
 			lfi, err := os.Lstat(cabs)
 			if err != nil {
 				if os.IsNotExist(err) {
@@ -219,6 +223,9 @@ func scanLocal(ctx context.Context, root string, follow bool) (*localScan, error
 					return err
 				}
 			case fi.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeCharDevice) == 0:
+				if !filter.Included(crel) {
+					continue
+				}
 				sc.items[crel] = litem{Size: fi.Size(), Mtime: fi.ModTime().UnixNano()}
 			}
 		}
@@ -280,7 +287,7 @@ func ritemOf(e remote.Entry) ritem {
 }
 
 // scanRemote lists a remote folder tree. Any listing error stops the scan.
-func scanRemote(ctx context.Context, c remote.Client, root string) (*remoteScan, error) {
+func scanRemote(ctx context.Context, c remote.Client, root string, filter *config.Filter) (*remoteScan, error) {
 	sc := &remoteScan{items: map[string]ritem{}}
 	folded := map[string]string{}
 	queue := []string{""}
@@ -307,6 +314,9 @@ func scanRemote(ctx context.Context, c remote.Client, root string) (*remoteScan,
 			crel := e.Name
 			if rel != "" {
 				crel = rel + "/" + e.Name
+			}
+			if filter.Skip(crel, e.IsDir) {
+				continue
 			}
 			if !SafeRemoteName(e.Name) {
 				sc.blocked = append(sc.blocked, crel)

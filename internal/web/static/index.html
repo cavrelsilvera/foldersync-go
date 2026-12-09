@@ -122,6 +122,10 @@
     </div>
     <label class="check"><input type="checkbox" id="pFollow"> Follow symbolic links and junctions</label>
     <label class="check"><input type="checkbox" id="pHard"> Keep hard links intact (write downloads in place)</label>
+    <label>Only include<textarea id="pInclude" rows="3" spellcheck="false" placeholder="*.pdf"></textarea>
+      <span id="pIncludeNote" class="note">One pattern per line. Empty means every file. Wildcards * ? ** or re: for a regular expression.</span></label>
+    <label>Ignore<textarea id="pIgnore" rows="3" spellcheck="false" placeholder="*.tmp"></textarea>
+      <span id="pIgnoreNote" class="note">One pattern per line. Ignore wins over Only include. A line with / matches the path from the pair folder.</span></label>
     <div id="pairMsg" class="msg"></div>
     <div class="actions end"><button type="button" id="pairCancel">Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>

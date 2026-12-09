@@ -176,6 +176,7 @@ type fileAction struct {
 type run struct {
 	ctx            context.Context
 	pair           config.Pair
+	filter         *config.Filter // the pair's Only include and Ignore lists
 	mode           syncMode
 	machine        string
 	c              remote.Client
@@ -265,6 +266,11 @@ func syncPairWithOptions(ctx context.Context, pair config.Pair, machine string, 
 		r.closeJoin()
 		monitor.endRun(pair.ID)
 	}()
+	filter, err := config.NewFilter(pair.Include, pair.Ignore)
+	if err != nil {
+		return Summary{}, err
+	}
+	r.filter = filter
 	if pair.Protocol() == config.ProtocolSFTP {
 		r.resume, _ = c.(remote.Resumable)
 		if r.resume != nil {
@@ -276,7 +282,7 @@ func syncPairWithOptions(ctx context.Context, pair config.Pair, machine string, 
 			r.fresh = make(map[string]string)
 		}
 	}
-	err := r.execute()
+	err = r.execute()
 	return r.sum, err
 }
 
@@ -300,11 +306,11 @@ func (r *run) execute() error {
 		return fmt.Errorf("%s on the server is a file, not a folder", r.pair.Remote)
 	}
 	r.made[path.Clean(r.pair.Remote)] = true
-	ls, err := scanLocal(r.ctx, r.pair.Local, r.pair.FollowLinks)
+	ls, err := scanLocal(r.ctx, r.pair.Local, r.pair.FollowLinks, r.filter)
 	if err != nil {
 		return err
 	}
-	rs, err := scanRemote(r.ctx, r.c, r.pair.Remote)
+	rs, err := scanRemote(r.ctx, r.c, r.pair.Remote, r.filter)
 	if err != nil {
 		return err
 	}

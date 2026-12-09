@@ -46,6 +46,10 @@ type pairEditor struct {
 	checkLabel                                                      *walk.Label
 	localBrowse, remoteBrowse, save, cancel                         *walk.PushButton
 	message                                                         *walk.Label
+	includeBox, ignoreBox                                           *walk.TextEdit
+	includeNote, ignoreNote                                         *walk.Label
+	filterError                                                     bool
+	tabs                                                            *walk.TabWidget
 	job                                                             uiJob
 	profiles                                                        []core.ConnectionSummary
 }
@@ -79,7 +83,7 @@ func (p *pairEditor) create() error {
 		Layout:        ui.VBox{Margins: ui.Margins{Left: 16, Top: 14, Right: 16, Bottom: 14}, Spacing: 10},
 		DefaultButton: &p.save, CancelButton: &p.cancel,
 		Children: []ui.Widget{
-			ui.TabWidget{Pages: []ui.TabPage{p.foldersPage(), p.syncPage(), p.transferPage()}},
+			ui.TabWidget{AssignTo: &p.tabs, Pages: []ui.TabPage{p.foldersPage(), p.syncPage(), p.filtersPage(), p.transferPage()}},
 			ui.Label{AssignTo: &p.message, NoPrefix: true},
 			ui.Composite{Layout: ui.HBox{MarginsZero: true}, Children: []ui.Widget{
 				ui.HSpacer{},
@@ -211,6 +215,9 @@ func (p *pairEditor) updateControls() {
 	for _, control := range []walk.Widget{p.name, p.local, p.remote, p.localBrowse, p.remoteBrowse, p.transport, p.connection, p.direction, p.follow, p.hardLinks, p.include, p.monitorLocal, p.autoSync, p.save, p.cancel} {
 		control.SetEnabled(idle)
 	}
+	p.includeBox.SetEnabled(idle)
+	p.ignoreBox.SetEnabled(idle)
+	p.save.SetEnabled(idle && !p.filterError)
 	p.remoteBrowse.SetEnabled(idle && len(p.profiles) > 0)
 	twoWay := p.direction.CurrentIndex() == 2
 	modeCount := 2
@@ -292,6 +299,7 @@ func (p *pairEditor) prepareSave() {
 	pair.AutoDeletes = pair.AutoSync && p.autoDeletes.Checked()
 	pair.CheckSeconds = config.ClampCheckSeconds(int(p.checkSeconds.Value()))
 	pair.Disabled = p.status.CurrentIndex() == 1
+	pair.Include, pair.Ignore = config.FilterLines(p.includeBox.Text()), config.FilterLines(p.ignoreBox.Text())
 	if pair.Disabled && !p.original.Disabled && p.owner.busy(pair.ID) && !confirmDisable(p.dialog, pair.Name) {
 		return
 	}

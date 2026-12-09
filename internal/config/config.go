@@ -81,25 +81,27 @@ type Connection struct {
 }
 
 type Pair struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	Local             string `json:"local"`
-	Remote            string `json:"remote"`
-	Transport         string `json:"transport,omitempty"`
-	ConnectionID      string `json:"connectionId,omitempty"`
-	UploadFiles       int    `json:"uploadFiles,omitempty"`
-	DownloadFiles     int    `json:"downloadFiles,omitempty"`
-	Direction         string `json:"direction"`
-	OneWayMode        string `json:"oneWayMode"`
-	Conflict          string `json:"conflict"`
-	FollowLinks       bool   `json:"followLinks"`
-	PreserveHardlinks bool   `json:"preserveHardlinks"`
-	MonitorLocal      bool   `json:"monitorLocal,omitempty"`
-	AutoSync          bool   `json:"autoSync,omitempty"`
-	AutoDeletes       bool   `json:"autoDeletes,omitempty"`
-	CheckSeconds      int    `json:"checkSeconds,omitempty"` // automatic server check interval; 0 uses the default
-	Paused            bool   `json:"paused"`                 // skip in Sync all
-	Disabled          bool   `json:"disabled,omitempty"`     // never syncs
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	Local             string   `json:"local"`
+	Remote            string   `json:"remote"`
+	Transport         string   `json:"transport,omitempty"`
+	ConnectionID      string   `json:"connectionId,omitempty"`
+	UploadFiles       int      `json:"uploadFiles,omitempty"`
+	DownloadFiles     int      `json:"downloadFiles,omitempty"`
+	Direction         string   `json:"direction"`
+	OneWayMode        string   `json:"oneWayMode"`
+	Conflict          string   `json:"conflict"`
+	FollowLinks       bool     `json:"followLinks"`
+	PreserveHardlinks bool     `json:"preserveHardlinks"`
+	MonitorLocal      bool     `json:"monitorLocal,omitempty"`
+	AutoSync          bool     `json:"autoSync,omitempty"`
+	AutoDeletes       bool     `json:"autoDeletes,omitempty"`
+	CheckSeconds      int      `json:"checkSeconds,omitempty"` // automatic server check interval; 0 uses the default
+	Paused            bool     `json:"paused"`                 // skip in Sync all
+	Disabled          bool     `json:"disabled,omitempty"`     // never syncs
+	Include           []string `json:"include,omitempty"`      // only these files when set (wildcards or re:)
+	Ignore            []string `json:"ignore,omitempty"`       // never these files
 }
 
 const MaxTransferFiles = 12
@@ -152,6 +154,10 @@ func (p Pair) Protocol() string {
 
 // Normalize fills defaults and rejects values the engine does not know.
 func (p *Pair) Normalize() error {
+	p.Include, p.Ignore = cleanLines(p.Include), cleanLines(p.Ignore)
+	if _, err := NewFilter(p.Include, p.Ignore); err != nil {
+		return err
+	}
 	if p.Protocol() != ProtocolWebDAV && p.Protocol() != ProtocolSFTP {
 		return errors.New("unknown transfer protocol")
 	}
