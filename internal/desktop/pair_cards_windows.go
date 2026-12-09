@@ -529,7 +529,7 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 	case pair.Disabled:
 		v.summary = "This pair does not sync until you set it to Active."
 	case !st.RetryAt.IsZero() && !st.Running && !st.Queued:
-		v.summary = retryText(st, time.Now())
+		v.summary = retryText(st, time.Now()) + ". " + errorText(st)
 	case st.LastError != "" && !st.Running && !st.Queued:
 		v.summary = errorText(st)
 	case !st.LastEnd.IsZero() && !st.Running && !st.Queued:
