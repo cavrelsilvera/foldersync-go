@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/lxn/walk"
@@ -17,7 +18,11 @@ type desktopTray struct {
 	reopenMaximized bool
 	notify          *walk.NotifyIcon
 	look            trayLook
-	ring            *walk.Icon // the sync ring for look
+	icons           map[trayIconKey]*walk.Icon // every state and frame for look
+	status          trayStatus
+	frame           int
+	ticker          *time.Ticker // runs only while syncing
+	stopTicks       chan struct{}
 	light           bool       // the taskbar theme, read at start and on change
 	// restoring wraps a return from the notification area, so the desktop
 	// does not take walk's interim resize for the user's.
@@ -43,7 +48,8 @@ func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error)
 			return nil, err
 		}
 	}
-	if err := notify.SetToolTip("FolderSync"); err != nil {
+	tray.status.tip = "FolderSync"
+	if err := notify.SetToolTip(tray.status.tip); err != nil {
 		return nil, err
 	}
 	actions := []struct {
@@ -71,9 +77,8 @@ func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error)
 	window.BoundsChanged().Attach(tray.minimized)
 	window.Disposing().Attach(func() {
 		notify.Dispose()
-		if tray.ring != nil {
-			tray.ring.Dispose()
-		}
+		tray.stopTurning()
+		disposeIcons(tray.icons)
 	})
 	installed = true
 	return tray, nil
@@ -128,29 +133,29 @@ func (d *desktop) startTray() (*walk.Icon, *desktopTray, error) {
 	return icon, tray, nil
 }
 
-// updateIcon shows the sync ring for the taskbar's current DPI and theme.
+// updateIcon draws the icons for the taskbar's current DPI and theme, once
+// per change, and shows the one for the current state.
 func (t *desktopTray) updateIcon() bool {
 	if t.notify == nil {
 		return false
 	}
 	look := trayLook{dpi: taskbarDPI(), light: t.light}
-	if t.ring != nil && look == t.look {
+	if t.icons != nil && look == t.look {
 		return true
 	}
-	icon, err := trayIcon(look)
+	icons, err := renderIcons(look)
 	if err != nil {
 		return false
 	}
-	if err := t.notify.SetIcon(icon); err != nil {
-		icon.Dispose()
-		return false
-	}
-	if t.ring != nil {
-		t.ring.Dispose()
-	}
-	t.look, t.ring = look, icon
+	old := t.icons
+	t.look, t.icons = look, icons
+	t.showFrame()
+	disposeIcons(old)
 	return true
 }
+
+// sync runs f on the window's thread.
+func (t *desktopTray) sync(f func()) { t.window.Synchronize(f) }
 
 // settingChanged follows the theme and DPI broadcasts Windows sends to
 // top-level windows.
