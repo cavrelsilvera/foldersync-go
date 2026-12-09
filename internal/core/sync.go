@@ -592,7 +592,10 @@ func (r *run) upload(rel string, expect *ritem) (result error) {
 		}
 	}
 	final := r.rpath(rel)
-	progress := r.beginTransfer(rel, true, fi1.Size())
+	progress, err := r.beginTransfer(rel, true, fi1.Size())
+	if err != nil {
+		return err
+	}
 	defer func() { progress.finish(result, r.ctx.Err() != nil) }()
 	if err := r.ensureRemoteDir(path.Dir(final)); err != nil {
 		return fmt.Errorf("could not access the remote upload folder %q: %w", path.Dir(final), err)
@@ -692,7 +695,10 @@ func (r *run) download(rel string, expect *litem, rit ritem) (result error) {
 	if rit.Mtime.IsZero() {
 		return errMissingModifiedDate
 	}
-	progress := r.beginTransfer(rel, false, rit.Size)
+	progress, err := r.beginTransfer(rel, false, rit.Size)
+	if err != nil {
+		return err
+	}
 	defer func() { progress.finish(result, r.ctx.Err() != nil) }()
 	if err := r.mkdirLocal(filepath.Dir(final)); err != nil {
 		return err

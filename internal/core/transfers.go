@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
@@ -36,12 +38,21 @@ type transferProgress struct {
 	resumed atomic.Int64
 }
 
-func (m *transferMonitor) start(view TransferView) *transferProgress {
+// errAlreadyTransferring stops a second transfer of a file that is still
+// being sent in the same direction for the same pair.
+var errAlreadyTransferring = errors.New("it is already being transferred; this second copy was skipped")
+
+func (m *transferMonitor) start(view TransferView) (*transferProgress, error) {
 	if m == nil {
-		return nil
+		return nil, nil
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, p := range m.active {
+		if p.view.PairID == view.PairID && p.view.File == view.File && p.view.Upload == view.Upload {
+			return nil, errAlreadyTransferring
+		}
+	}
 	if m.active == nil {
 		m.active = make(map[uint64]*transferProgress)
 	}
@@ -49,7 +60,7 @@ func (m *transferMonitor) start(view TransferView) *transferProgress {
 	view.ID, view.Started = m.next, time.Now()
 	progress := &transferProgress{owner: m, view: view}
 	m.active[m.next] = progress
-	return progress
+	return progress, nil
 }
 
 func (p *transferProgress) startAt(offset int64) {
@@ -131,8 +142,8 @@ func (r uploadProgressReader) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func (r *run) beginTransfer(rel string, upload bool, size int64) *transferProgress {
-	p := r.transfers.start(TransferView{
+func (r *run) beginTransfer(rel string, upload bool, size int64) (*transferProgress, error) {
+	p, err := r.transfers.start(TransferView{
 		PairID: r.pair.ID, Pair: r.pair.Name, File: rel, LocalRoot: r.pair.Local, RemoteRoot: r.pair.Remote,
 		Upload: upload, Size: size,
 	})
@@ -143,5 +154,8 @@ func (r *run) beginTransfer(rel string, upload bool, size int64) *transferProgre
 		}
 		r.info("%s %s (%d bytes)", verb, rel, size)
 	}
-	return p
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	return p, nil
 }

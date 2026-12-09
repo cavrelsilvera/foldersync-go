@@ -113,11 +113,16 @@ func TestSFTPRunReconnectsAfterTheSessionDrops(t *testing.T) {
 	pair := config.Pair{ID: "reconnect", Local: e.local, Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirUpload, UploadFiles: 3}
 	var mu sync.Mutex
 	var log []string
-	sum, err := syncPair(ctx, pair, "reconnect-test", client, e.db, manualSync, func(level, msg string) {
+	var monitor transferMonitor
+	duplicate := watchDuplicateTransfers(&monitor)
+	sum, err := syncPairWithMonitor(ctx, pair, "reconnect-test", client, e.db, manualSync, func(level, msg string) {
 		mu.Lock()
 		log = append(log, level+" "+msg)
 		mu.Unlock()
-	})
+	}, &monitor)
+	if file := duplicate(); file != "" {
+		t.Errorf("%s was listed as transferring twice at once", file)
+	}
 	text := strings.Join(log, "\n")
 	if err != nil || sum.Errors != 0 || sum.Uploaded != len(want) || !dropped.Load() {
 		t.Fatalf("sync after a dropped session: %+v, %v, dropped %v\n%s", sum, err, dropped.Load(), text)
@@ -230,5 +235,36 @@ func TestSFTPOutOfSpaceGivesOneErrorAndStopsUploads(t *testing.T) {
 				t.Errorf("no note about the stopped uploads: %q", infos)
 			}
 		})
+	}
+}
+
+// watchDuplicateTransfers samples the active transfers until the returned
+// function is called, and reports a file that was active twice at once.
+func watchDuplicateTransfers(m *transferMonitor) func() string {
+	stop := make(chan struct{})
+	found := make(chan string, 1)
+	go func() {
+		for {
+			seen := map[string]bool{}
+			for _, v := range m.snapshot() {
+				if v.Finished.IsZero() {
+					if seen[v.File] {
+						found <- v.File
+						return
+					}
+					seen[v.File] = true
+				}
+			}
+			select {
+			case <-stop:
+				found <- ""
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	return func() string {
+		close(stop)
+		return <-found
 	}
 }
