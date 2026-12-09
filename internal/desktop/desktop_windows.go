@@ -39,12 +39,12 @@ const (
 )
 
 type desktop struct {
-	syncPercent map[string]int // the last run percentage shown per pair
-	app         *core.App
-	window      *walk.MainWindow
-	tabs        *navRail
-	state       *walk.Label
-	pause       *walk.PushButton
+	runEstimates map[string]*runEstimate // running syncs, for their percentage and time left
+	app          *core.App
+	window       *walk.MainWindow
+	tabs         *navRail
+	state        *walk.Label
+	pause        *walk.PushButton
 
 	monitor                    folderMonitor
 	webdavChoice, sftpChoice   *walk.RadioButton
@@ -398,13 +398,14 @@ func (d *desktop) updateSelection() {
 		labels[profile.Protocol+"\x00"+profile.ID] = profile.Label()
 	}
 	paused := d.app.SyncPaused()
+	now := time.Now()
 	views := make([]pairCardView, len(d.pairs))
 	ids := make([]string, len(d.pairs))
 	for i, pair := range d.pairs {
 		ids[i] = pair.ID
 		views[i] = cardView(pair, d.model.rows[i], d.monitor.watches[pair.ID], labels[pair.Protocol()+"\x00"+pair.ConnectionID], paused)
-		if percent, ok := d.runPercent(pair); ok {
-			views[i].state += fmt.Sprintf(" %d%%", percent)
+		if status, ok := d.runStatus(pair, views[i].state, now); ok {
+			views[i].state = status
 		}
 	}
 	empty := "Add a folder pair to start syncing."
@@ -638,20 +639,4 @@ func errorText(s core.PairStatus) string {
 		return s.ErrorText
 	}
 	return s.LastError
-}
-
-// runPercent is the share of the running sync's bytes already moved. It
-// never goes back while the run lasts, also when files join it.
-func (d *desktop) runPercent(pair core.PairView) (int, bool) {
-	done, total, ok := d.app.RunProgress(pair.ID)
-	if !pair.Status.Running || !ok {
-		delete(d.syncPercent, pair.ID)
-		return 0, false
-	}
-	if d.syncPercent == nil {
-		d.syncPercent = map[string]int{}
-	}
-	percent := max(int(done*100/total), d.syncPercent[pair.ID])
-	d.syncPercent[pair.ID] = percent
-	return percent, true
 }
