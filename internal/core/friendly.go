@@ -323,6 +323,9 @@ func describeLocalPath(err error, p, local string) Friendly {
 	if p == "" {
 		p = "this folder"
 	}
+	if f, ok := describeShareError(err, p); ok {
+		return f
+	}
 	switch {
 	case friendlyErrnoIs(err, 32, 33):
 		return friendlyMessage(fmt.Sprintf("%s is in use by another program.", p), "Close it, then sync again.")
