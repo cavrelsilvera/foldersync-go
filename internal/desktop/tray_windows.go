@@ -13,6 +13,9 @@ type desktopTray struct {
 	setVisible      func(bool) error
 	hidden          bool
 	reopenMaximized bool
+	notify          *walk.NotifyIcon
+	look            trayLook
+	ring            *walk.Icon // the sync ring for look
 }
 
 func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error) {
@@ -27,8 +30,11 @@ func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error)
 		}
 	}()
 	tray := &desktopTray{window: window, setVisible: notify.SetVisible}
-	if err := notify.SetIcon(icon); err != nil {
-		return nil, err
+	tray.notify = notify
+	if !tray.updateIcon() {
+		if err := notify.SetIcon(icon); err != nil {
+			return nil, err
+		}
 	}
 	if err := notify.SetToolTip("FolderSync"); err != nil {
 		return nil, err
@@ -56,7 +62,12 @@ func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error)
 		}
 	})
 	window.BoundsChanged().Attach(tray.minimized)
-	window.Disposing().Attach(func() { notify.Dispose() })
+	window.Disposing().Attach(func() {
+		notify.Dispose()
+		if tray.ring != nil {
+			tray.ring.Dispose()
+		}
+	})
 	installed = true
 	return tray, nil
 }
@@ -69,6 +80,7 @@ func (t *desktopTray) minimized() {
 }
 
 func (t *desktopTray) hide() bool {
+	t.updateIcon()
 	// Keep the window accessible if the notification area is unavailable.
 	if err := t.setVisible(true); err != nil {
 		return false
@@ -109,4 +121,28 @@ func (d *desktop) startTray() (*walk.Icon, *desktopTray, error) {
 		d.app.Log("", "warn", "notification area unavailable: "+message)
 	}
 	return icon, tray, nil
+}
+
+// updateIcon shows the sync ring for the taskbar's current DPI and theme.
+func (t *desktopTray) updateIcon() bool {
+	if t.notify == nil {
+		return false
+	}
+	look := currentTrayLook()
+	if t.ring != nil && look == t.look {
+		return true
+	}
+	icon, err := trayIcon(look)
+	if err != nil {
+		return false
+	}
+	if err := t.notify.SetIcon(icon); err != nil {
+		icon.Dispose()
+		return false
+	}
+	if t.ring != nil {
+		t.ring.Dispose()
+	}
+	t.look, t.ring = look, icon
+	return true
 }
