@@ -125,6 +125,7 @@ func Run(app *core.App, startInTray bool) error {
 func createDesktop(app *core.App) (*desktop, error) {
 	d := &desktop{app: app}
 	d.connection.owner, d.activity.owner, d.sftp.owner, d.transfers.owner = d, d, d, d
+	d.transfers.sort = startOrder
 	loadTheme()
 	d.tabs = &navRail{changed: d.tabChanged}
 	// Build pages in rail order; page() records each title.
@@ -160,7 +161,9 @@ func createDesktop(app *core.App) (*desktop, error) {
 	}
 	d.tabs.attach(d.window)
 	d.cards.attach()
+	d.transfers.ledger.sorted = func() (int, bool) { return d.transfers.sort.Column, d.transfers.sort.Descending }
 	d.transfers.ledger.attach(d.transfers.table)
+	d.transfers.table.ColumnClicked().Attach(d.transfers.sortBy)
 	d.activity.ledger.attach(d.activity.table)
 	d.webdavChoice.SetChecked(true)
 	d.applyStyle()

@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+	"unsafe"
 
 	"github.com/lxn/walk"
 	ui "github.com/lxn/walk/declarative"
+	"github.com/lxn/win"
 
 	"foldersync/internal/core"
 )
@@ -34,6 +36,8 @@ type transferPage struct {
 	views          []core.TransferView
 	rates          map[uint64]int64
 	sampled        time.Time
+	sort           transferSort
+	resort         bool // the next render sorts the whole list again
 	selectedLocal  string
 }
 
@@ -72,7 +76,10 @@ type transferRow struct {
 	progress int
 	tone     transferTone
 	details  [6]string
-	local    string // full path on this computer
+	local    string  // full path on this computer
+	size     int64   // bytes, for sorting
+	speed    int64   // bytes per second; -1 when not measured
+	eta      float64 // seconds left; -1 when unknown
 }
 
 type transferModel struct {
@@ -115,7 +122,7 @@ func (p *transferPage) page() ui.TabPage {
 					}
 				}},
 		}},
-		ui.VSpacer{Size: 8},
+		ui.VSpacer{Size: 4},
 		p.overview.widget(),
 		ui.TableView{
 			AssignTo: &p.table, Model: &p.model, ColumnsSizable: true, StyleCell: p.ledger.styleCell,
@@ -138,7 +145,7 @@ func (p *transferPage) page() ui.TabPage {
 			ui.Label{AssignTo: &p.emptyHint, NoPrefix: true, TextColor: mutedText, TextAlignment: ui.AlignCenter},
 			ui.VSpacer{},
 		}},
-		ui.Composite{AssignTo: &p.details, Layout: ui.Grid{Columns: 3, Margins: ui.Margins{Top: 12, Bottom: 4}, Spacing: 6},
+		ui.Composite{AssignTo: &p.details, Layout: ui.Grid{Columns: 3, Margins: ui.Margins{Top: 8, Bottom: 4}, Spacing: 4},
 			MaxSize: ui.Size{Height: 200}, Children: details},
 	}}
 }
@@ -242,6 +249,7 @@ func (p *transferPage) render(now time.Time, rates map[uint64]int64) {
 		heading, caption = "Recent results", countFiles(len(rows))+" finished in this session"
 	case uploads+downloads > 0:
 		heading, caption = transferHeading(uploads, downloads), overviewStats(p.views, p.rates)
+		rows = append(live, recentTransferRows(p.views, now)...) // finished files below
 	default:
 		for _, pair := range p.owner.pairs {
 			if pair.Status.Running {
@@ -266,7 +274,8 @@ func (p *transferPage) render(now time.Time, rates map[uint64]int64) {
 	p.summary.SetText(heading)
 	p.caption.SetText(caption)
 	p.updateOverview(uploads, downloads, recentOnly)
-	p.updateRows(rows, selected)
+	p.updateRows(arrangeTransfers(p.model.rows, rows, p.sort, p.resort), selected)
+	p.resort = false
 	p.updateSelection()
 	p.showEmpty(len(rows) == 0, recentOnly)
 }
@@ -410,9 +419,14 @@ func fileTransferRow(view core.TransferView, speed int64, measured bool, now tim
 	}
 	inFlight := view.Finished.IsZero()
 	progress := transferFraction(view)
-	eta := "—"
+	eta, seconds := "—", -1.0
 	if speed > 0 && view.Bytes < view.Size {
-		eta = transferTime(float64(view.Size-view.Bytes) / float64(speed))
+		seconds = float64(view.Size-view.Bytes) / float64(speed)
+		eta = transferTime(seconds)
+	}
+	measuredSpeed := int64(-1)
+	if measured {
+		measuredSpeed = speed
 	}
 	size := transferSize(view.Size)
 	if inFlight {
@@ -434,6 +448,7 @@ func fileTransferRow(view core.TransferView, speed int64, measured bool, now tim
 		cells: [6]string{path.Base(view.File), direction, size, transferSpeed(speed, measured), eta, status},
 		name:  path.Base(view.File), parent: transferParent(local, remote, view.Upload),
 		pair: view.Pair, inFlight: inFlight, progress: progress, tone: transferToneOf(view), local: local,
+		size: view.Size, speed: measuredSpeed, eta: seconds,
 	}
 	row.details[detailFrom], row.details[detailTo], row.details[detailPair] = source, destination, view.Pair
 	row.details[detailElapsed] = transferTime(finish.Sub(view.Started).Seconds())
@@ -496,12 +511,14 @@ func (p *transferPage) updateRows(rows []transferRow, selected transferRowKey) {
 		}
 		return
 	}
+	top := p.topRow()
 	p.model.PublishRowsReset()
 	index := slices.IndexFunc(rows, func(row transferRow) bool { return row.key == selected })
 	if index < 0 && len(rows) > 0 {
 		index = 0
 	}
 	p.table.SetCurrentIndex(index)
+	p.scrollTo(top)
 }
 
 // updateSelection fills the details panel for the selected file.
@@ -601,4 +618,56 @@ func transferSize(bytes int64) string {
 // size of its memory bitmap, not of the widget.
 func (p *transferPage) paintMark(canvas *walk.Canvas, _ walk.Rectangle) error {
 	return paintManifestMark(canvas, p.mark.ClientBoundsPixels())
+}
+
+// sortBy applies a header click: a new column sorts ascending, the same
+// column again reverses it.
+func (p *transferPage) sortBy(col int) {
+	if col < 0 {
+		return
+	}
+	if p.sort.Column == col {
+		p.sort.Descending = !p.sort.Descending
+	} else {
+		p.sort = transferSort{Column: col}
+	}
+	p.resort = true
+	p.owner.layout.dirty = true
+	p.table.Invalidate()
+	p.render(time.Now(), p.rates)
+}
+
+// topRow and scrollTo keep the list where the user scrolled it when rows
+// are added or removed.
+func (p *transferPage) topRow() int {
+	return int(win.SendMessage(p.listHandle(), win.LVM_GETTOPINDEX, 0, 0))
+}
+
+func (p *transferPage) scrollTo(top int) {
+	list := p.listHandle()
+	if top <= 0 || list == 0 {
+		return
+	}
+	var r win.RECT
+	r.Left = win.LVIR_BOUNDS
+	if win.SendMessage(list, win.LVM_GETITEMRECT, 0, uintptr(unsafe.Pointer(&r))) == 0 {
+		return
+	}
+	current := int(win.SendMessage(list, win.LVM_GETTOPINDEX, 0, 0))
+	win.SendMessage(list, win.LVM_SCROLL, 0, uintptr((top-current)*int(r.Bottom-r.Top)))
+}
+
+// listHandle is the widest list view inside walk's table; the other one
+// holds frozen columns, which this table has none of.
+func (p *transferPage) listHandle() win.HWND {
+	var list win.HWND
+	var widest int32 = -1
+	for child := win.GetWindow(p.table.Handle(), win.GW_CHILD); child != 0; child = win.GetWindow(child, win.GW_HWNDNEXT) {
+		var r win.RECT
+		win.GetClientRect(child, &r)
+		if r.Right > widest {
+			list, widest = child, r.Right
+		}
+	}
+	return list
 }

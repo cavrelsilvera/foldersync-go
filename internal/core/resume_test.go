@@ -266,10 +266,15 @@ func TestSFTPParallelDownloadsReportActiveFilesAndKeepDates(t *testing.T) {
 	if len(active) != config.MaxTransferFiles {
 		t.Fatalf("expected 12 live files, got %+v", active)
 	}
+	seen := map[string]bool{}
 	for _, item := range active {
 		if item.Upload || !item.Finished.IsZero() || item.File == "" || item.Size == 0 {
 			t.Fatalf("incorrect active download: %+v", item)
 		}
+		if seen[item.File] {
+			t.Fatalf("%s is being downloaded twice at once", item.File)
+		}
+		seen[item.File] = true
 	}
 	if result.err != nil || result.sum.Errors != 0 || result.sum.Downloaded != files || probe.peak.Load() != config.MaxTransferFiles {
 		t.Fatalf("downloaded with peak %d: %+v, %v", probe.peak.Load(), result.sum, result.err)

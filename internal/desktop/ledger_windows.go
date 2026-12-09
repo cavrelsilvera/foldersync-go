@@ -24,6 +24,8 @@ type ledger struct {
 	table                       *walk.TableView
 	cell                        func(row, col int) ledgerCell
 	body, strong, caption, link *walk.Font
+	// sorted, when set, makes the header clickable and marks the sorted column.
+	sorted func() (col int, descending bool)
 }
 
 const headerHeight = 32 // at 96 DPI
@@ -49,9 +51,10 @@ func (l *ledger) attach(table *walk.TableView) {
 		win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
 	for child := win.GetWindow(table.Handle(), win.GW_CHILD); child != 0; child = win.GetWindow(child, win.GW_HWNDNEXT) {
 		win.SendMessage(child, win.WM_CHANGEUISTATE, uintptr(win.MAKELONG(win.UIS_SET, win.UISF_HIDEFOCUS)), 0)
-		// walk only honors a custom header on sortable tables; the models
-		// here do not sort, so a flat header costs nothing.
-		win.SetWindowLong(child, win.GWL_STYLE, win.GetWindowLong(child, win.GWL_STYLE)|win.LVS_NOSORTHEADER)
+		// A flat header unless the page sorts on header clicks.
+		if l.sorted == nil {
+			win.SetWindowLong(child, win.GWL_STYLE, win.GetWindowLong(child, win.GWL_STYLE)|win.LVS_NOSORTHEADER)
+		}
 	}
 	table.Disposing().Attach(func() {
 		for _, font := range []*walk.Font{l.body, l.strong, l.caption, l.link} {
@@ -158,7 +161,13 @@ func (l *ledger) paintHeader(canvas *walk.Canvas, col int, bounds walk.Rectangle
 		align = walk.TextRight
 	}
 	area := walk.Rectangle{X: bounds.X + left, Y: bounds.Y, Width: bounds.Width - left - pad, Height: bounds.Height - 1}
-	drawText(canvas, column.Title(), l.caption, mutedText, area, align|walk.TextVCenter)
+	title := column.Title()
+	if l.sorted != nil {
+		if sortedCol, descending := l.sorted(); sortedCol == col {
+			title += map[bool]string{false: " ↑", true: " ↓"}[descending]
+		}
+	}
+	drawText(canvas, title, l.caption, mutedText, area, align|walk.TextVCenter)
 }
 
 func fillRect(canvas *walk.Canvas, rect walk.Rectangle, color walk.Color) {

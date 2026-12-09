@@ -28,6 +28,8 @@ type windowLayout struct {
 	// UserSized: the user resized or maximized the window, so FolderSync no
 	// longer fits its width to the folder pairs.
 	UserSized bool `json:"userSized,omitempty"`
+	// TransferSort is the Transfers column the user sorted by.
+	TransferSort *transferSort `json:"transferSort,omitempty"`
 }
 
 func placeDialogOnOwnerMonitor(dialog *walk.Dialog, owner walk.Form) {
@@ -107,6 +109,9 @@ func (d *desktop) restoreWindowLayout() (bool, error) {
 	var saved windowLayout
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return false, err
+	}
+	if s := saved.TransferSort; s != nil && s.Column >= startOrder.Column && s.Column <= transferStatusColumn {
+		d.transfers.sort = *s
 	}
 	if saved.Width <= 0 || saved.Height <= 0 || saved.Width > 32768 || saved.Height > 32768 {
 		return false, nil
@@ -229,6 +234,10 @@ func (d *desktop) saveWindowLayout() error {
 		X: bounds.Left, Y: bounds.Top, Width: size.Width, Height: size.Height,
 		Maximized: placement.ShowCmd == win.SW_SHOWMAXIMIZED || placement.Flags&win.WPF_RESTORETOMAXIMIZED != 0,
 		UserSized: d.layout.userSized,
+	}
+	if d.transfers.sort != startOrder {
+		sort := d.transfers.sort
+		saved.TransferSort = &sort
 	}
 	data, err := json.MarshalIndent(saved, "", "  ")
 	if err != nil {
