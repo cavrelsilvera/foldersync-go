@@ -45,6 +45,47 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: HTTP %d", e.Method, e.Path, e.Code)
 }
 
+// ShareError is a 405 or 501 on a path below the root: the server does not
+// serve that path over WebDAV, often because its shared folder is missing.
+type ShareError struct {
+	*StatusError
+	Share  string
+	Listed bool // the share appears in the root listing
+}
+
+func (e *ShareError) Error() string {
+	if !e.Listed {
+		return fmt.Sprintf("the shared folder %q is not available over WebDAV on this server (HTTP %d). "+
+			"It may not be mounted after a server restart (encrypted shared folders need a manual mount in DSM), "+
+			"or WebDAV access to it is off. FolderSync keeps checking", e.Share, e.Code)
+	}
+	return fmt.Sprintf("%s is not served over WebDAV (HTTP %d). Check that the folder exists and that "+
+		"the account has WebDAV permission for the shared folder %q", e.Path, e.Code, e.Share)
+}
+
+func (e *ShareError) Unwrap() error { return e.StatusError }
+
+// shareError reads the root listing to tell a missing share from a path the
+// server does not serve. Without that listing it returns se unchanged.
+func (c *Client) shareError(ctx context.Context, se *StatusError) error {
+	rel := strings.Trim(path.Clean("/"+se.Path), "/")
+	if rel == "" {
+		return se
+	}
+	share, _, _ := strings.Cut(rel, "/")
+	root, err := c.propfind(ctx, "/", "1")
+	if err != nil {
+		return se
+	}
+	listed := false
+	for _, e := range root {
+		if strings.EqualFold(e.Path, "/"+share) {
+			listed = true
+		}
+	}
+	return &ShareError{StatusError: se, Share: share, Listed: listed}
+}
+
 type Entry = remote.Entry
 
 func NormVersion(v string) string { return remote.NormVersion(v) }
@@ -240,6 +281,9 @@ func (c *Client) propfindAs(ctx context.Context, p string, depth string, slash b
 		return nil, ErrNotFound
 	}
 	statusErr := &StatusError{"PROPFIND", p, resp.StatusCode}
+	if resp.StatusCode == 405 || resp.StatusCode == 501 {
+		return nil, c.shareError(ctx, statusErr)
+	}
 	if resp.StatusCode != http.StatusMultiStatus && resp.StatusCode != http.StatusOK {
 		return nil, statusErr
 	}
