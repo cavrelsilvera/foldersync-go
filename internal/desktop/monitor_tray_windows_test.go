@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
@@ -148,6 +149,10 @@ func TestTrayMinimizesAndRestoresWindow(t *testing.T) {
 	if win.FindWindow(syscall.StringToUTF16Ptr("Shell_TrayWnd"), nil) == 0 {
 		t.Skip("this desktop has no Windows notification area")
 	}
+	reads, light := 0, true
+	readTheme := taskbarIsLight
+	taskbarIsLight = func() bool { reads++; return light }
+	defer func() { taskbarIsLight = readTheme }()
 	tray, err := installTray(window, icon)
 	if err != nil {
 		message, _, _ := strings.Cut(err.Error(), "\n")
@@ -155,6 +160,19 @@ func TestTrayMinimizesAndRestoresWindow(t *testing.T) {
 	}
 	if tray.ring == nil || tray.look.dpi == 0 {
 		t.Fatal("the tray did not load the sync ring icon")
+	}
+	broadcast := func(area string) {
+		p, _ := syscall.UTF16PtrFromString(area)
+		win.SendMessage(window.Handle(), win.WM_SETTINGCHANGE, 0, uintptr(unsafe.Pointer(p)))
+	}
+	broadcast("Policy")
+	if reads != 1 || !tray.look.light {
+		t.Fatalf("theme read %d times, light %v; want once at start", reads, tray.look.light)
+	}
+	light = false
+	broadcast("ImmersiveColorSet")
+	if reads != 2 || tray.look.light {
+		t.Fatalf("after a theme change: read %d times, light %v", reads, tray.look.light)
 	}
 
 	window.Show()

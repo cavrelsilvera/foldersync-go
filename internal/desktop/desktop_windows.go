@@ -44,7 +44,6 @@ type desktop struct {
 	tabs   *navRail
 	state  *walk.Label
 	pause  *walk.PushButton
-	tray   *desktopTray
 
 	monitor                    folderMonitor
 	webdavChoice, sftpChoice   *walk.RadioButton
@@ -91,7 +90,6 @@ func Run(app *core.App, startInTray bool) error {
 		d.window.Dispose()
 		return err
 	}
-	d.tray = tray
 	defer icon.Dispose()
 	defer d.window.Dispose()
 	defer d.monitor.stop()
@@ -587,9 +585,6 @@ func (d *desktop) tick() {
 	d.saveLayoutIfChanged()
 	d.fitOnce()
 	d.layout.settled = true
-	if d.tray != nil && d.tray.hidden {
-		d.tray.updateIcon()
-	}
 	if d.window.Visible() {
 		switch d.tabs.CurrentIndex() {
 		case transfersTab:
