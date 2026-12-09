@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"foldersync/internal/config"
 	"foldersync/internal/core"
 )
 
@@ -29,9 +31,11 @@ func (m *folderMonitor) reconcile(pairs []core.PairView) {
 		m.watches = make(map[string]*directoryWatch)
 	}
 	wanted := make(map[string]string, len(pairs))
+	filters := make(map[string]*config.Filter, len(pairs))
 	for _, p := range pairs {
 		if p.MonitorLocal && !p.Disabled {
 			wanted[p.ID] = p.Local
+			filters[p.ID], _ = config.NewFilter(p.Include, p.Ignore)
 		}
 	}
 	for id, watch := range m.watches {
@@ -44,6 +48,7 @@ func (m *folderMonitor) reconcile(pairs []core.PairView) {
 		if m.watches[id] == nil {
 			m.watches[id] = startDirectoryWatch(path)
 		}
+		m.watches[id].filter.Store(filters[id])
 	}
 }
 
@@ -66,7 +71,8 @@ type directoryWatch struct {
 	removed           chan string
 	notificationsLost atomic.Bool
 	events            atomic.Uint64 // batches with a relevant change
-	lastEvent         atomic.Int64  // UnixNano of the latest such batch
+	filter            atomic.Pointer[config.Filter]
+	lastEvent         atomic.Int64 // UnixNano of the latest such batch
 }
 
 func startDirectoryWatch(path string) *directoryWatch {
@@ -185,7 +191,7 @@ func (w *directoryWatch) listen(stop windows.Handle) error {
 			w.notificationsLost.Store(true)
 			continue
 		}
-		changed, valid := visitSyncChanges(buf[:size], w.recordRemoval)
+		changed, valid := visitSyncChanges(buf[:size], w.recordRemoval, w.filtered)
 		if changed || !valid {
 			w.markChanged()
 		}
@@ -197,7 +203,7 @@ func (w *directoryWatch) listen(stop windows.Handle) error {
 
 // Windows returns a chain of FILE_NOTIFY_INFORMATION records with UTF-16
 // relative paths. An overflow or unreadable record can still signal a change.
-func visitSyncChanges(data []byte, removed func(string)) (changed, valid bool) {
+func visitSyncChanges(data []byte, removed func(string), filtered func(string) bool) (changed, valid bool) {
 	const header = 12
 	for len(data) >= header {
 		next := int(binary.LittleEndian.Uint32(data))
@@ -217,7 +223,7 @@ func visitSyncChanges(data []byte, removed func(string)) (changed, valid bool) {
 				break
 			}
 		}
-		if !ignored {
+		if !ignored && !filtered(filepath.ToSlash(name)) {
 			changed = true
 			if binary.LittleEndian.Uint32(data[4:]) == windows.FILE_ACTION_REMOVED {
 				removed(filepath.ToSlash(name))
@@ -267,4 +273,18 @@ func (w *directoryWatch) label() string {
 	default:
 		return "Starting…"
 	}
+}
+
+// filtered reports whether the pair's Ignore or Only include lists keep a
+// changed path out of the sync. A folder still counts for Only include.
+func (w *directoryWatch) filtered(rel string) bool {
+	filter := w.filter.Load()
+	if filter.Ignored(rel) {
+		return true
+	}
+	if filter.Included(rel) {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(w.path, filepath.FromSlash(rel)))
+	return err == nil && !fi.IsDir()
 }

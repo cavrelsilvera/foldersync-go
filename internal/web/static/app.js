@@ -432,6 +432,9 @@ function openPair(p) {
   $('pConflict').value = p ? p.conflict : 'keep-both';
   $('pFollow').checked = p ? p.followLinks : false;
   $('pHard').checked = p ? p.preserveHardlinks : false;
+  $('pInclude').value = (p?.include || []).join('\n');
+  $('pIgnore').value = (p?.ignore || []).join('\n');
+  checkFilters();
   msg('pairMsg', ''); pairVisibility();
   $('pairDlg').showModal();
 }
@@ -448,7 +451,9 @@ async function savePair(ev) {
     transport: $('pTransport').value, connectionId: $('pConnection').value,
     name: $('pName').value.trim(), local: $('pLocal').value.trim(), remote: $('pRemote').value.trim(),
     direction: $('pDirection').value, oneWayMode: $('pMode').value, conflict: $('pConflict').value,
-    followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked };
+    followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
+    include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value) };
+  if (!checkFilters()) return;
   if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&
       !confirm('Mirror mode moves files to trash on the destination when the source does not have them. Continue?')) return;
   try {
@@ -633,3 +638,25 @@ $('browseNew').onclick = () => showNewFolder(true);
 $('browseNewCancel').onclick = () => showNewFolder(false);
 $('browseCreate').onclick = createFolder;
 $('browseNewName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); createFolder(); } });
+
+// ---- pair filters: one pattern per line; re: starts a regular expression ----
+const filterLines = text => text.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+const filterHints = {};
+function checkFilters() {
+  let ok = true;
+  for (const [box, note] of [['pInclude', 'pIncludeNote'], ['pIgnore', 'pIgnoreNote']]) {
+    filterHints[note] ??= $(note).textContent;
+    let problem = '';
+    for (const line of filterLines($(box).value)) {
+      if (!line.startsWith('re:')) continue;
+      try { new RegExp(line.slice(3).trim()); } catch (e) { problem = '"' + line + '" is not a valid regular expression.'; break; }
+    }
+    $(note).textContent = problem || filterHints[note];
+    $(note).classList.toggle('err', !!problem);
+    ok = ok && !problem;
+  }
+  $('pairForm').querySelector('button[type=submit]').disabled = !ok;
+  return ok;
+}
+$('pInclude').addEventListener('input', checkFilters);
+$('pIgnore').addEventListener('input', checkFilters);

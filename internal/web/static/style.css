@@ -101,3 +101,5 @@ label.inline input{width:6em !important;display:inline-block !important;margin:0
 #moveDlg{max-width:44em}
 p.small{font-size:.9em;margin:.2em 0 .6em}
 .list button.sel { background: var(--bg); font-weight: 600; }
+.note.err { color: var(--err); }
+textarea { font: 13px ui-monospace, Consolas, monospace; width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--text); margin-top: 4px; }
