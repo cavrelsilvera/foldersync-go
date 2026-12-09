@@ -32,11 +32,26 @@ const (
 )
 
 type Server struct {
-	URL          string      `json:"url"`
-	Username     string      `json:"username"`
-	PinnedSHA256 string      `json:"pinnedSha256"`     // hex SHA-256 of the approved server certificate, empty = system trust
-	AllowExpired bool        `json:"allowExpired"`     // use the approved certificate outside its validity dates
-	Pinned       *PinnedCert `json:"pinned,omitempty"` // what was approved, for display
+	URL          string        `json:"url"`
+	Username     string        `json:"username"`
+	PinnedSHA256 string        `json:"pinnedSha256"`     // hex SHA-256 of the approved server certificate, empty = system trust
+	AllowExpired bool          `json:"allowExpired"`     // use the approved certificate outside its validity dates
+	Pinned       *PinnedCert   `json:"pinned,omitempty"` // what was approved, for display
+	Proxy        ProxySettings `json:"proxy,omitzero"`
+}
+
+const (
+	ProxySystem = "system"
+	ProxyManual = "manual"
+)
+
+// ProxySettings routes WebDAV through an HTTP proxy. The proxy password is
+// stored with the secret package, never here.
+type ProxySettings struct {
+	Mode     string `json:"mode,omitempty"` // "" = HTTPS_PROXY environment only, ProxySystem or ProxyManual
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Username string `json:"username,omitempty"`
 }
 
 // PinnedCert records which certificate the user approved, and when.

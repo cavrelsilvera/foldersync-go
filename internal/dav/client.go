@@ -94,6 +94,7 @@ type Client struct {
 	base       *url.URL
 	user, pass string
 	hc         *http.Client
+	proxied    bool // a proxy setting, not only the environment
 }
 
 // Fingerprint returns the hex SHA-256 of a certificate.
@@ -112,6 +113,7 @@ type TLSOptions struct {
 	AllowExpired bool   // with a pin: accept that certificate outside its validity dates
 	// OnCert, when set, receives the server certificate of every new connection.
 	OnCert func(*x509.Certificate)
+	Proxy  *Proxy // nil: the HTTPS_PROXY environment
 }
 
 func tlsConfig(o TLSOptions) *tls.Config {
@@ -190,7 +192,8 @@ func NewWith(rawURL, user, pass string, o TLSOptions) (*Client, error) {
 		return nil, err
 	}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy:                 proxyFunc(o.Proxy),
+		ProxyConnectHeader:    connectHeader(o.Proxy),
 		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSClientConfig:       tlsConfig(o),
 		TLSHandshakeTimeout:   15 * time.Second,
@@ -198,11 +201,14 @@ func NewWith(rawURL, user, pass string, o TLSOptions) (*Client, error) {
 		IdleConnTimeout:       60 * time.Second,
 		MaxIdleConnsPerHost:   4,
 	}
+	if o.Proxy != nil {
+		tr.OnProxyConnectResponse = proxyResponse
+	}
 	return &Client{base: u, user: user, pass: pass, hc: &http.Client{
 		Transport: tr,
 		// A redirect could leave HTTPS or leave the server, so none is followed.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	}, proxied: o.Proxy != nil}, nil
 }
 
 func (c *Client) Close() { c.hc.CloseIdleConnections() }
@@ -233,6 +239,14 @@ func (c *Client) do(ctx context.Context, method, p string, dir bool, body io.Rea
 		req.Header.Set(k, v)
 	}
 	resp, err := c.hc.Do(req)
+	var op *net.OpError
+	if err != nil && c.proxied && errors.As(err, &op) && op.Op == "proxyconnect" {
+		host := "the proxy"
+		if u, _ := c.hc.Transport.(*http.Transport).Proxy(req); u != nil {
+			host += " " + u.Host
+		}
+		return nil, Explain(op.Err, host)
+	}
 	if err != nil {
 		return nil, Explain(err, c.base.Host)
 	}

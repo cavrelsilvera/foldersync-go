@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -153,8 +154,8 @@ func Inspect(leaf *x509.Certificate, intermediates []*x509.Certificate, host str
 	return ci
 }
 
-// Diagnose tests a connection one stage at a time: address, DNS, TCP, TLS,
-// certificate, sign-in. It stops at the first stage that fails and never
+// Diagnose tests a connection one stage at a time: address, proxy, DNS, TCP,
+// proxy tunnel, TLS, certificate, sign-in. It stops at the first stage that fails and never
 // sends the password to a server whose certificate did not pass.
 func Diagnose(ctx context.Context, rawURL, user, pass string, o TLSOptions) Diagnosis {
 	var d Diagnosis
@@ -176,16 +177,37 @@ func Diagnose(ctx context.Context, rawURL, user, pass string, o TLSOptions) Diag
 	}
 	step("Address", true, "%s, port %s", host, port)
 
-	if net.ParseIP(host) == nil {
-		ips, err := net.DefaultResolver.LookupHost(ctx, host)
-		if err != nil {
-			step("DNS lookup", false, "the name %s does not resolve to an address [%v]", host, err)
-			return d
+	target := net.JoinHostPort(host, port)
+	proxy, err := proxyFunc(o.Proxy)(&http.Request{URL: u})
+	switch {
+	case err != nil:
+		step("Proxy", false, "the %s setting is not valid [%v]", proxyKind(o.Proxy), err)
+		return d
+	case proxy == nil:
+		step("Proxy", true, "none; direct connection")
+	case proxy.Scheme != "http":
+		step("Proxy", true, "%s (%s); this test connects directly", proxy.Redacted(), proxyKind(o.Proxy))
+		proxy = nil
+	default:
+		step("Proxy", true, "%s (%s)", proxy.Host, proxyKind(o.Proxy))
+	}
+	dialHost, addr := host, target
+	if proxy != nil {
+		dialHost, addr = proxy.Hostname(), proxy.Host
+		if proxy.Port() == "" {
+			addr = net.JoinHostPort(dialHost, "80")
 		}
-		step("DNS lookup", true, "%s is %s", host, strings.Join(ips, ", "))
 	}
 
-	addr := net.JoinHostPort(host, port)
+	if net.ParseIP(dialHost) == nil {
+		ips, err := net.DefaultResolver.LookupHost(ctx, dialHost)
+		if err != nil {
+			step("DNS lookup", false, "the name %s does not resolve to an address [%v]", dialHost, err)
+			return d
+		}
+		step("DNS lookup", true, "%s is %s", dialHost, strings.Join(ips, ", "))
+	}
+
 	conn, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		msg := strings.TrimPrefix(Explain(err, addr).Error(), "TCP: ")
@@ -194,6 +216,13 @@ func Diagnose(ctx context.Context, rawURL, user, pass string, o TLSOptions) Diag
 	}
 	defer conn.Close()
 	step("TCP connection", true, "connected to %s", conn.RemoteAddr())
+	if proxy != nil {
+		if err := connectTunnel(ctx, conn, target, proxy.Host, tunnelHeader(o.Proxy, proxy)); err != nil {
+			step("Proxy tunnel", false, "%s", err.Error())
+			return d
+		}
+		step("Proxy tunnel", true, "the proxy opened a connection to %s", target)
+	}
 
 	// The handshake accepts any certificate so it can be shown and judged
 	// below. Nothing but the handshake travels over this connection.
