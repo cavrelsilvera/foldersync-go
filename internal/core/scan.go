@@ -64,6 +64,40 @@ func IgnoredNames() []string {
 	return []string{"#recycle", "#snapshot", "@eaDir", "@tmp", ".DS_Store", ".AppleDouble", "._*", "Thumbs.db", "desktop.ini", "~$*", "~*.tmp", "*.crdownload", "*.part", "*.partial", ".fsync-*"}
 }
 
+// SafeRemoteName reports whether a name from a server listing can become one
+// local file or folder name. The server controls these names. A name with a
+// path separator or a parent reference would put a download outside the sync
+// folder, so it never reaches the local disk. On Windows, filepath.IsLocal also
+// rejects drive letters and alternate data streams (any colon). Device names
+// such as CON, nul.txt and COM1 are rejected on every platform, because older
+// Windows opens the device for them and the folder may later sync to Windows.
+func SafeRemoteName(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		!strings.ContainsAny(name, "/\\\x00") && !windowsDeviceName(name) &&
+		filepath.IsLocal(name)
+}
+
+// windowsDeviceName reports whether name is a reserved Windows device name,
+// with or without an extension.
+func windowsDeviceName(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+		return base[3] >= '1' && base[3] <= '9'
+	}
+	if strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT") {
+		switch base[3:] {
+		case "¹", "²", "³":
+			return true
+		}
+	}
+	return false
+}
+
 type litem struct {
 	IsDir bool
 	Size  int64
@@ -273,6 +307,11 @@ func scanRemote(ctx context.Context, c remote.Client, root string) (*remoteScan,
 			crel := e.Name
 			if rel != "" {
 				crel = rel + "/" + e.Name
+			}
+			if !SafeRemoteName(e.Name) {
+				sc.blocked = append(sc.blocked, crel)
+				sc.warnings = append(sc.warnings, fmt.Sprintf("skipped %q: the server reported a name that cannot be used as a file name on this machine", crel))
+				continue
 			}
 			if e.Unsupported {
 				sc.blocked = append(sc.blocked, crel)
