@@ -114,16 +114,17 @@ func (a *App) dueRetry(cfg config.Config, now time.Time) (*config.Pair, *retrySt
 }
 
 // probeServer is the cheap check before a retry: open the pair's remote folder.
+// It reports whether the full run should start: the server answered, or it
+// failed in a way that is not about being unavailable, so the run records it.
 func (a *App) probeServer(ctx context.Context, cfg config.Config, pair config.Pair) bool {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	c, err := a.client(ctx, cfg, pair.Protocol(), pair.ConnectionID)
-	if err != nil {
-		return false
+	if err == nil {
+		defer c.Close()
+		_, err = c.Stat(ctx, pair.Remote)
 	}
-	defer c.Close()
-	_, err = c.Stat(ctx, pair.Remote)
-	return err == nil
+	return ctx.Err() == nil && !a.serverUnavailable(pair, err)
 }
 
 // RetryNow checks the server for a pair that is waiting to retry, without
@@ -138,4 +139,12 @@ func (a *App) RetryNow(id string) error {
 	r.at = time.Time{}
 	a.wakeWorker()
 	return nil
+}
+
+// SetRetryTiming shortens the retry schedule for tests in other packages and
+// returns a function that restores it.
+func SetRetryTiming(delays []time.Duration, tick time.Duration) (restore func()) {
+	oldDelays, oldTick := retryDelays, retryTick
+	retryDelays, retryTick = delays, tick
+	return func() { retryDelays, retryTick = oldDelays, oldTick }
 }
