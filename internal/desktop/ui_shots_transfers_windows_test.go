@@ -72,6 +72,7 @@ func TestCaptureTransfersList(t *testing.T) {
 			d.transfers.sortBy(transferSpeedColumn)
 			d.transfers.sortBy(transferSpeedColumn)
 		}},
+		{"3-after-clear-completed", d.transfers.clearFinished},
 	}
 	var next func(i int)
 	next = func(i int) {

@@ -38,3 +38,6 @@ func runInterface(app *core.App, options runOptions) error {
 	}
 	return nil
 }
+
+// showRunning has nothing to bring forward: the interface is a browser tab.
+func showRunning(string) bool { return false }

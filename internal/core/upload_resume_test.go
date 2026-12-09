@@ -297,3 +297,31 @@ func TestSFTPTestConnectionProbesUploadResume(t *testing.T) {
 		})
 	}
 }
+
+func TestSFTPRunChecksUploadResumeBeforeUploading(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	remoteRoot := t.TempDir()
+	server := writeOnceSFTP{testSFTPFiles: openTestRoot(t, remoteRoot), reopens: &atomic.Int32{}}
+	client := startWriteOnceSFTP(t, ctx, server, remoteRoot)
+	app, err := Open(t.TempDir(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	pair := config.Pair{ID: "p", Name: "upload", Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirUpload, ConnectionID: "c"}
+	var refused atomic.Int32
+	opts := runOptions{uploadResumeRefused: func() { refused.Add(1) }}
+	app.probeUploadResume(client, pair, &opts)
+	if !opts.noUploadResume || refused.Load() != 1 || server.reopens.Load() != 1 {
+		t.Fatalf("a write-once server was not detected before the uploads: %+v, saved %d, reopens %d", opts, refused.Load(), server.reopens.Load())
+	}
+	if entries, _ := os.ReadDir(remoteRoot); len(entries) != 0 {
+		t.Errorf("the check left %d files on the server", len(entries))
+	}
+	again := runOptions{}
+	app.probeUploadResume(client, pair, &again)
+	if server.reopens.Load() != 1 {
+		t.Error("the server was checked twice in one app run")
+	}
+}

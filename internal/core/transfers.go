@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -113,7 +114,10 @@ func (m *transferMonitor) snapshot() []TransferView {
 	for _, p := range m.active {
 		views = append(views, p.snapshot())
 	}
-	slices.SortFunc(views, func(a, b TransferView) int { return a.Started.Compare(b.Started) })
+	// Files that start together keep one order: the map has none.
+	slices.SortFunc(views, func(a, b TransferView) int {
+		return cmp.Or(a.Started.Compare(b.Started), cmp.Compare(a.ID, b.ID))
+	})
 	for i := len(m.recent) - 1; i >= 0; i-- {
 		views = append(views, m.recent[i])
 	}

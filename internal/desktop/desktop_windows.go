@@ -93,6 +93,8 @@ func Run(app *core.App, startInTray bool) error {
 	defer icon.Dispose()
 	defer d.window.Dispose()
 	defer d.monitor.stop()
+	defer markInstance(d.window, app.Dir)()
+	watchActivation(d.window, func() { d.showFromElsewhere(tray) })
 
 	handle := d.window.Handle()
 	refresh := windows.NewCallback(func(hwnd uintptr, _ uint32, _ uintptr, _ uint32) uintptr {

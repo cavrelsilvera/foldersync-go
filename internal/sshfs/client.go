@@ -685,11 +685,16 @@ type ResumeProbe struct {
 // ProbeUploadResume writes a 1-byte file, reopens it for writing the way a
 // resumed upload does, and removes it. SFTP has no capability flag for this.
 func (c *Client) ProbeUploadResume() ResumeProbe {
-	files := c.fs()
-	dir, err := files.Getwd()
+	dir, err := c.fs().Getwd()
 	if err != nil || dir == "" {
 		dir = "."
 	}
+	return c.ProbeUploadResumeIn(dir)
+}
+
+// ProbeUploadResumeIn runs the same check in dir.
+func (c *Client) ProbeUploadResumeIn(dir string) ResumeProbe {
+	files := c.fs()
 	b := make([]byte, 6)
 	rand.Read(b)
 	name := path.Join(dir, ".fsync-probe-"+hex.EncodeToString(b))

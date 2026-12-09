@@ -21,7 +21,7 @@ import (
 	"foldersync/internal/store"
 )
 
-const Version = "0.2.30"
+const Version = "0.2.31"
 
 // App is the sync engine shared by the desktop and browser interfaces.
 type App struct {
@@ -30,6 +30,7 @@ type App struct {
 	db  *store.DB
 
 	mu      sync.Mutex
+	probed  map[string]bool // SFTP connections checked for upload resume this run
 	status  map[string]*PairStatus
 	trigger map[string]bool // pair id -> allow deletes
 	changed map[string]bool // automatic pairs with local changes to sync now
@@ -440,7 +441,9 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 		return Summary{}, err
 	}
 	defer c.Close()
-	sum, err := syncPairWithOptions(ctx, pair, cfg.Machine, c, a.db, mode, func(level, msg string) { a.Log(pair.Name, level, msg) }, &a.transfers, a.runOptions(cfg, pair))
+	opts := a.runOptions(cfg, pair)
+	a.probeUploadResume(c, pair, &opts)
+	sum, err := syncPairWithOptions(ctx, pair, cfg.Machine, c, a.db, mode, func(level, msg string) { a.Log(pair.Name, level, msg) }, &a.transfers, opts)
 	if ctx.Err() != nil {
 		return sum, ctx.Err()
 	}

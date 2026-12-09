@@ -12,3 +12,6 @@ const signInHelp = "  --start-in-tray   Start FolderSync in the Windows notifica
 func runInterface(app *core.App, options runOptions) error {
 	return desktop.Run(app, options.startInTray)
 }
+
+// showRunning brings the open FolderSync window for dir to the front.
+func showRunning(dir string) bool { return desktop.ShowRunning(dir) }
