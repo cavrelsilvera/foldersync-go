@@ -30,6 +30,13 @@
         <label>WebDAV address<input id="srvUrl" placeholder="https://nas.example.com:5006" autocomplete="off" spellcheck="false"></label>
         <label>User name<input id="srvUser" autocomplete="off" spellcheck="false"></label>
         <label>Password<input id="srvPass" type="password" autocomplete="new-password"></label>
+        <label>Proxy<select id="srvProxy"><option value="">None</option><option value="system">System proxy (HTTPS_PROXY)</option><option value="manual">Manual HTTP proxy</option></select></label>
+      </div>
+      <div id="srvProxyManual" class="grid" hidden>
+        <label>Proxy host<input id="srvProxyHost" placeholder="proxy.example.com" autocomplete="off" spellcheck="false"></label>
+        <label>Proxy port<input id="srvProxyPort" type="number" min="1" max="65535" placeholder="8080"></label>
+        <label>Proxy user name<input id="srvProxyUser" placeholder="Optional" autocomplete="off" spellcheck="false"></label>
+        <label>Proxy password<input id="srvProxyPass" type="password" autocomplete="new-password"></label>
       </div>
       <div id="pinRow" class="note" hidden><strong>Approved certificate</strong> <button id="pinClear" class="link">remove approval</button>
         <div id="pinInfo"></div><code id="pinVal"></code></div>

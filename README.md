@@ -1,4 +1,4 @@
-# FolderSync 0.2.24
+# FolderSync 0.2.25
 
 FolderSync is a standalone Windows and Linux app for syncing selected folders
 with a remote server over WebDAV using HTTPS or SFTP over SSH. Windows opens a

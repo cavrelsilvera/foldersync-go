@@ -133,6 +133,10 @@ func diag(dir, rawURL string) {
 	}
 	exe, _ := os.Executable()
 	fmt.Printf("FolderSync %s connection test\nProgram: %s\nAddress: %s\n\n", core.Version, exe, srv.URL)
+	if o.Proxy, err = core.WebDAVProxy(dir, cfgFile.Get()); err != nil {
+		fmt.Println("Error: cannot read the saved proxy password:", err)
+		os.Exit(1)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	d := dav.Diagnose(ctx, srv.URL, srv.Username, pass, o)

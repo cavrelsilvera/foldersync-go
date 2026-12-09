@@ -21,7 +21,7 @@ import (
 	"foldersync/internal/store"
 )
 
-const Version = "0.2.24"
+const Version = "0.2.25"
 
 // App is the sync engine shared by the desktop and browser interfaces.
 type App struct {
@@ -355,6 +355,9 @@ func (a *App) client(ctx context.Context, cfg config.Config, protocol, id string
 	if id == "" {
 		options = a.tlsOptions(server.PinnedSHA256, server.AllowExpired)
 	}
+	if options.Proxy, err = webdavProxy(a.Dir, profile); err != nil {
+		return nil, err
+	}
 	return dav.NewWith(server.URL, server.Username, pass, options)
 }
 
@@ -437,13 +440,15 @@ func (a *App) Transfers() []TransferView { return a.transfers.snapshot() }
 // ---- methods for front ends ----
 
 type ServerView struct {
-	URL          string             `json:"url"`
-	Username     string             `json:"username"`
-	HasPassword  bool               `json:"hasPassword"`
-	Pinned       string             `json:"pinned"`
-	AllowExpired bool               `json:"allowExpired"`
-	CertWarning  string             `json:"certWarning"`
-	PinnedCert   *config.PinnedCert `json:"pinnedCert"`
+	URL          string               `json:"url"`
+	Username     string               `json:"username"`
+	HasPassword  bool                 `json:"hasPassword"`
+	Pinned       string               `json:"pinned"`
+	AllowExpired bool                 `json:"allowExpired"`
+	CertWarning  string               `json:"certWarning"`
+	PinnedCert   *config.PinnedCert   `json:"pinnedCert"`
+	Proxy        config.ProxySettings `json:"proxy"`
+	HasProxyPass bool                 `json:"hasProxyPassword"`
 }
 
 type PairView struct {
@@ -479,7 +484,8 @@ func (a *App) WebDAVSettings(id string) (ServerView, error) {
 		warning = a.certWarning()
 	}
 	s := profile.WebDAV
-	return ServerView{s.URL, s.Username, pass != "", s.PinnedSHA256, s.AllowExpired, warning, s.Pinned}, nil
+	proxyPass, _ := proxyPassword(a.Dir, profile)
+	return ServerView{s.URL, s.Username, pass != "", s.PinnedSHA256, s.AllowExpired, warning, s.Pinned, s.Proxy, proxyPass != ""}, nil
 }
 
 // PairViews returns configured pairs and their current transfer status.
@@ -507,7 +513,10 @@ type ServerInput struct {
 	Pinned       string  `json:"pinned"`
 	// AllowExpired: the user chose to use the pinned certificate although it
 	// is outside its validity dates.
-	AllowExpired bool `json:"allowExpired"`
+	AllowExpired bool                 `json:"allowExpired"`
+	Proxy        config.ProxySettings `json:"proxy"`
+	// A nil or empty ProxyPassword keeps the stored one.
+	ProxyPassword *string `json:"proxyPassword"`
 }
 
 func (a *App) password(in ServerInput) (string, error) {
@@ -533,7 +542,11 @@ func (a *App) TestServer(ctx context.Context, in ServerInput) dav.Diagnosis {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	d := dav.Diagnose(ctx, in.URL, in.Username, pass, dav.TLSOptions{Pin: in.Pinned, AllowExpired: in.AllowExpired})
+	proxy, err := a.inputProxy(in)
+	if err != nil {
+		return dav.Diagnosis{Error: err.Error(), Steps: []dav.Step{{Name: "Proxy", Detail: err.Error()}}}
+	}
+	d := dav.Diagnose(ctx, in.URL, in.Username, pass, dav.TLSOptions{Pin: in.Pinned, AllowExpired: in.AllowExpired, Proxy: proxy})
 	if d.Cert != nil {
 		a.certMu.Lock()
 		if a.tested == nil {
@@ -581,6 +594,14 @@ func (a *App) SaveWebDAV(in ServerInput) (string, error) {
 	if password == "" && (profile.ID != "" || connectionAddress(prior) != "" && connectionTarget(prior) != connectionTarget(profile)) {
 		return "", errors.New("enter a password for this WebDAV connection")
 	}
+	proxy, err := a.inputProxy(in)
+	if err != nil {
+		return "", err
+	}
+	if proxy != nil && proxy.User != "" && proxy.Pass == "" {
+		return "", errors.New("enter the proxy password")
+	}
+	profile.WebDAV.Proxy, _ = cleanProxy(in.Proxy)
 
 	approved := ""
 	if pin != "" {
@@ -604,10 +625,18 @@ func (a *App) SaveWebDAV(in ServerInput) (string, error) {
 	if in.Password == nil || *in.Password == "" {
 		password = "" // preserve the saved password file on settings-only edits
 	}
-	id, err := a.saveConnection(profile, prior, password)
-	if err != nil {
+	if profile.ID == NewConnectionID {
+		profile.ID = config.NewID() // the proxy password needs the final id
+	}
+	if err := storeProxyPassword(a.Dir, profile, proxy); err != nil {
 		return "", err
 	}
+	id, err := a.saveConnection(profile, prior, password)
+	if err != nil {
+		undoProxyPassword(a.Dir, prior, profile)
+		return "", err
+	}
+	a.dropOldProxyPassword(prior, profile)
 	if approved != "" {
 		a.Log("", "warn", approved)
 	}

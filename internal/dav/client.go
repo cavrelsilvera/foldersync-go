@@ -45,6 +45,47 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: HTTP %d", e.Method, e.Path, e.Code)
 }
 
+// ShareError is a 405 or 501 on a path below the root: the server does not
+// serve that path over WebDAV, often because its shared folder is missing.
+type ShareError struct {
+	*StatusError
+	Share  string
+	Listed bool // the share appears in the root listing
+}
+
+func (e *ShareError) Error() string {
+	if !e.Listed {
+		return fmt.Sprintf("the shared folder %q is not available over WebDAV on this server (HTTP %d). "+
+			"It may not be mounted after a server restart (encrypted shared folders need a manual mount in DSM), "+
+			"or WebDAV access to it is off. FolderSync keeps checking", e.Share, e.Code)
+	}
+	return fmt.Sprintf("%s is not served over WebDAV (HTTP %d). Check that the folder exists and that "+
+		"the account has WebDAV permission for the shared folder %q", e.Path, e.Code, e.Share)
+}
+
+func (e *ShareError) Unwrap() error { return e.StatusError }
+
+// shareError reads the root listing to tell a missing share from a path the
+// server does not serve. Without that listing it returns se unchanged.
+func (c *Client) shareError(ctx context.Context, se *StatusError) error {
+	rel := strings.Trim(path.Clean("/"+se.Path), "/")
+	if rel == "" {
+		return se
+	}
+	share, _, _ := strings.Cut(rel, "/")
+	root, err := c.propfind(ctx, "/", "1")
+	if err != nil {
+		return se
+	}
+	listed := false
+	for _, e := range root {
+		if strings.EqualFold(e.Path, "/"+share) {
+			listed = true
+		}
+	}
+	return &ShareError{StatusError: se, Share: share, Listed: listed}
+}
+
 type Entry = remote.Entry
 
 func NormVersion(v string) string { return remote.NormVersion(v) }
@@ -53,6 +94,7 @@ type Client struct {
 	base       *url.URL
 	user, pass string
 	hc         *http.Client
+	proxied    bool // a proxy setting, not only the environment
 }
 
 // Fingerprint returns the hex SHA-256 of a certificate.
@@ -71,6 +113,7 @@ type TLSOptions struct {
 	AllowExpired bool   // with a pin: accept that certificate outside its validity dates
 	// OnCert, when set, receives the server certificate of every new connection.
 	OnCert func(*x509.Certificate)
+	Proxy  *Proxy // nil: the HTTPS_PROXY environment
 }
 
 func tlsConfig(o TLSOptions) *tls.Config {
@@ -149,7 +192,8 @@ func NewWith(rawURL, user, pass string, o TLSOptions) (*Client, error) {
 		return nil, err
 	}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy:                 proxyFunc(o.Proxy),
+		ProxyConnectHeader:    connectHeader(o.Proxy),
 		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSClientConfig:       tlsConfig(o),
 		TLSHandshakeTimeout:   15 * time.Second,
@@ -157,11 +201,14 @@ func NewWith(rawURL, user, pass string, o TLSOptions) (*Client, error) {
 		IdleConnTimeout:       60 * time.Second,
 		MaxIdleConnsPerHost:   4,
 	}
+	if o.Proxy != nil {
+		tr.OnProxyConnectResponse = proxyResponse
+	}
 	return &Client{base: u, user: user, pass: pass, hc: &http.Client{
 		Transport: tr,
 		// A redirect could leave HTTPS or leave the server, so none is followed.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	}, proxied: o.Proxy != nil}, nil
 }
 
 func (c *Client) Close() { c.hc.CloseIdleConnections() }
@@ -192,6 +239,14 @@ func (c *Client) do(ctx context.Context, method, p string, dir bool, body io.Rea
 		req.Header.Set(k, v)
 	}
 	resp, err := c.hc.Do(req)
+	var op *net.OpError
+	if err != nil && c.proxied && errors.As(err, &op) && op.Op == "proxyconnect" {
+		host := "the proxy"
+		if u, _ := c.hc.Transport.(*http.Transport).Proxy(req); u != nil {
+			host += " " + u.Host
+		}
+		return nil, Explain(op.Err, host)
+	}
 	if err != nil {
 		return nil, Explain(err, c.base.Host)
 	}
@@ -240,6 +295,9 @@ func (c *Client) propfindAs(ctx context.Context, p string, depth string, slash b
 		return nil, ErrNotFound
 	}
 	statusErr := &StatusError{"PROPFIND", p, resp.StatusCode}
+	if resp.StatusCode == 405 || resp.StatusCode == 501 {
+		return nil, c.shareError(ctx, statusErr)
+	}
 	if resp.StatusCode != http.StatusMultiStatus && resp.StatusCode != http.StatusOK {
 		return nil, statusErr
 	}

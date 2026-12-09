@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lxn/walk"
@@ -26,6 +28,20 @@ type connectionPage struct {
 	pin, pinURL                string
 	allowExpired               bool
 	candidate                  *dav.CertInfo
+	proxyMode                  *walk.ComboBox
+	proxyHost, proxyPort       *walk.LineEdit
+	proxyUser, proxyPass       *walk.LineEdit
+	proxyNote                  *walk.Label
+	proxyManual                *walk.Composite
+}
+
+// proxyModes matches the dropdown order.
+var proxyModes = []string{"", config.ProxySystem, config.ProxyManual}
+
+var proxyNotes = []string{
+	"Connects directly, unless HTTPS_PROXY is set for this Windows account.",
+	"Uses the proxy set in Windows Internet Options. Automatic configuration scripts (PAC) are not supported.",
+	"An HTTP proxy that supports CONNECT. The user name is optional.",
 }
 
 func (p *connectionPage) page() ui.TabPage {
@@ -38,6 +54,21 @@ func (p *connectionPage) page() ui.TabPage {
 			ui.LineEdit{AssignTo: &p.username, Row: 1, Column: 1, OnTextChanged: p.changed},
 			ui.Label{Text: "Password", Row: 2, Column: 0},
 			ui.LineEdit{AssignTo: &p.password, PasswordMode: true, Row: 2, Column: 1, OnTextChanged: p.changed},
+			ui.Label{Text: "Proxy", Row: 3, Column: 0},
+			ui.ComboBox{AssignTo: &p.proxyMode, Model: []string{"None", "Windows system proxy", "Manual"}, CurrentIndex: 0,
+				Row: 3, Column: 1, OnCurrentIndexChanged: p.proxyChanged},
+			ui.Label{AssignTo: &p.proxyNote, NoPrefix: true, TextColor: mutedText, Text: proxyNotes[0], Row: 4, Column: 1},
+			ui.Composite{AssignTo: &p.proxyManual, Visible: false, Row: 5, Column: 1,
+				Layout: ui.Grid{Columns: 4, MarginsZero: true, Spacing: 8}, Children: []ui.Widget{
+					ui.Label{Text: "Host", Row: 0, Column: 0},
+					ui.LineEdit{AssignTo: &p.proxyHost, CueBanner: "proxy.example.com", Row: 0, Column: 1, OnTextChanged: p.changed},
+					ui.Label{Text: "Port", Row: 0, Column: 2},
+					ui.LineEdit{AssignTo: &p.proxyPort, CueBanner: "8080", MaxSize: ui.Size{Width: 70}, Row: 0, Column: 3, OnTextChanged: p.changed},
+					ui.Label{Text: "User name", Row: 1, Column: 0},
+					ui.LineEdit{AssignTo: &p.proxyUser, CueBanner: "Optional", Row: 1, Column: 1, OnTextChanged: p.changed},
+					ui.Label{Text: "Password", Row: 1, Column: 2},
+					ui.LineEdit{AssignTo: &p.proxyPass, PasswordMode: true, MaxSize: ui.Size{Width: 70}, Row: 1, Column: 3, OnTextChanged: p.changed},
+				}},
 		}},
 		ui.Label{AssignTo: &p.cert, NoPrefix: true, TextColor: mutedText},
 		ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 8}, Children: []ui.Widget{
@@ -90,6 +121,16 @@ func (p *connectionPage) load(saved core.ServerView) {
 	if saved.CertWarning != "" {
 		text = saved.CertWarning
 	}
+	p.proxyMode.SetCurrentIndex(max(0, slices.Index(proxyModes, saved.Proxy.Mode)))
+	p.proxyHost.SetText(saved.Proxy.Host)
+	p.proxyPort.SetText("")
+	if saved.Proxy.Port > 0 {
+		p.proxyPort.SetText(strconv.Itoa(saved.Proxy.Port))
+	}
+	p.proxyUser.SetText(saved.Proxy.Username)
+	p.proxyPass.SetText("")
+	p.proxyPass.SetCueBanner(map[bool]string{true: "Saved", false: ""}[saved.HasProxyPass])
+	p.showProxy()
 	p.message.SetText("Test the connection or review the saved certificate.")
 	if saved.Pinned != "" {
 		p.details.SetText("Approved SHA-256 fingerprint\r\n" + saved.Pinned)
@@ -122,6 +163,8 @@ func (p *connectionPage) updateControls() {
 	p.url.SetEnabled(idle)
 	p.username.SetEnabled(idle)
 	p.password.SetEnabled(idle)
+	p.proxyMode.SetEnabled(idle)
+	p.proxyManual.SetEnabled(idle)
 	p.test.SetEnabled(idle)
 	p.save.SetEnabled(idle)
 	p.approve.SetEnabled(idle && p.candidate != nil)
@@ -151,7 +194,33 @@ func (p *connectionPage) input() (core.ServerInput, error) {
 	if address == p.pinURL {
 		in.Pinned, in.AllowExpired = p.pin, p.allowExpired
 	}
+	in.Proxy = config.ProxySettings{Mode: proxyModes[max(0, p.proxyMode.CurrentIndex())]}
+	if in.Proxy.Mode != config.ProxyManual {
+		return in, nil
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(p.proxyPort.Text()))
+	if err != nil {
+		return in, errors.New("Enter the proxy port as a number.")
+	}
+	in.Proxy.Host, in.Proxy.Port, in.Proxy.Username = strings.TrimSpace(p.proxyHost.Text()), port, strings.TrimSpace(p.proxyUser.Text())
+	if password := p.proxyPass.Text(); password != "" {
+		in.ProxyPassword = &password
+	}
 	return in, nil
+}
+
+func (p *connectionPage) proxyChanged() {
+	p.showProxy()
+	p.changed()
+}
+
+func (p *connectionPage) showProxy() {
+	if p.proxyManual == nil || p.proxyNote == nil {
+		return
+	}
+	i := max(0, p.proxyMode.CurrentIndex())
+	p.proxyNote.SetText(proxyNotes[i])
+	p.proxyManual.SetVisible(proxyModes[i] == config.ProxyManual)
 }
 
 func (p *connectionPage) testConnection() {

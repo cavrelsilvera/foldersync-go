@@ -140,6 +140,14 @@ function displayWebDAV(s) {
   $('srvUrl').value = s.url;
   $('srvUser').value = s.username;
   $('srvPass').placeholder = s.hasPassword ? 'Saved for this connection' : '';
+  const proxy = s.proxy || {};
+  $('srvProxy').value = proxy.mode || '';
+  $('srvProxyHost').value = proxy.host || '';
+  $('srvProxyPort').value = proxy.port || '';
+  $('srvProxyUser').value = proxy.username || '';
+  $('srvProxyPass').value = '';
+  $('srvProxyPass').placeholder = s.hasProxyPassword ? 'Saved' : '';
+  $('srvProxyManual').hidden = $('srvProxy').value !== 'manual';
   pin = s.pinned;
   allowExpired = s.allowExpired;
   showPin();
@@ -165,7 +173,7 @@ async function selectProfile(protocol, id) {
   const name = $(webdav ? 'srvName' : 'sftpName');
   const message = webdav ? 'srvMsg' : 'sftpMsg';
   const fields = webdav
-    ? ['srvProfile', 'srvName', 'srvUrl', 'srvUser', 'srvPass', 'srvTest', 'srvSave', 'pinClear']
+    ? ['srvProfile', 'srvName', 'srvUrl', 'srvUser', 'srvPass', 'srvProxy', 'srvProxyHost', 'srvProxyPort', 'srvProxyUser', 'srvProxyPass', 'srvTest', 'srvSave', 'pinClear']
     : ['sftpProfile', 'sftpName', 'sftpAddress', 'sftpUser', 'sftpPassword', 'sftpFingerprint', 'sftpTest', 'sftpSave'];
   if (webdav) {
     srvDirty = true;
@@ -251,7 +259,11 @@ async function refresh() {
 // ---- server connection ----
 function srvInput() {
   const pw = $('srvPass').value;
-  return { connectionId: $('srvProfile').value, name: $('srvName').value.trim(), url: $('srvUrl').value.trim(), username: $('srvUser').value.trim(), password: pw ? pw : null, pinned: pin, allowExpired: allowExpired && !!pin };
+  const proxyPw = $('srvProxyPass').value;
+  const proxy = { mode: $('srvProxy').value };
+  if (proxy.mode === 'manual') Object.assign(proxy, { host: $('srvProxyHost').value.trim(), port: Number($('srvProxyPort').value) || 0, username: $('srvProxyUser').value.trim() });
+  return { connectionId: $('srvProfile').value, name: $('srvName').value.trim(), url: $('srvUrl').value.trim(), username: $('srvUser').value.trim(), password: pw ? pw : null, pinned: pin, allowExpired: allowExpired && !!pin,
+    proxy, proxyPassword: proxyPw ? proxyPw : null };
 }
 
 const allSteps = ['Address', 'DNS lookup', 'TCP connection', 'TLS handshake', 'Certificate', 'WebDAV sign-in'];
@@ -553,7 +565,8 @@ $('browseSelect').onclick = () => {
   if (browse.kind === 'local' && !$('pName').value) $('pName').value = browse.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
   $('browseDlg').close();
 };
-for (const id of ['srvUrl', 'srvUser', 'srvPass']) $(id).addEventListener('input', () => { srvDirty = true; });
+for (const id of ['srvUrl', 'srvUser', 'srvPass', 'srvProxy', 'srvProxyHost', 'srvProxyPort', 'srvProxyUser', 'srvProxyPass']) $(id).addEventListener('input', () => { srvDirty = true; });
+$('srvProxy').addEventListener('change', () => { $('srvProxyManual').hidden = $('srvProxy').value !== 'manual'; });
 $('srvUrl').addEventListener('input', () => { pin = ''; allowExpired = false; showPin(); $('certBox').hidden = true; $('srvSteps').hidden = true; });
 $('pinClear').onclick = () => { pin = ''; allowExpired = false; srvDirty = true; showPin(); };
 $('srvTest').onclick = testServer;
