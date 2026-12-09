@@ -1,0 +1,147 @@
+package core
+
+import (
+	"io"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// TransferView describes one active or recently finished payload transfer.
+type TransferView struct {
+	ID                       uint64
+	PairID, Pair, File       string
+	LocalRoot, RemoteRoot    string
+	Upload                   bool
+	Size, Bytes, ResumeBytes int64
+	Started, Finished        time.Time
+	Error                    string
+	Stopped                  bool
+}
+
+const recentTransfers = 60
+
+type transferMonitor struct {
+	mu     sync.Mutex
+	next   uint64
+	active map[uint64]*transferProgress
+	recent []TransferView
+}
+
+type transferProgress struct {
+	owner   *transferMonitor
+	view    TransferView
+	bytes   atomic.Int64
+	resumed atomic.Int64
+}
+
+func (m *transferMonitor) start(view TransferView) *transferProgress {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.active == nil {
+		m.active = make(map[uint64]*transferProgress)
+	}
+	m.next++
+	view.ID, view.Started = m.next, time.Now()
+	progress := &transferProgress{owner: m, view: view}
+	m.active[m.next] = progress
+	return progress
+}
+
+func (p *transferProgress) startAt(offset int64) {
+	if p != nil {
+		p.resumed.Store(offset)
+		p.bytes.Store(offset)
+	}
+}
+
+func (p *transferProgress) setBytes(total int64) {
+	if p != nil {
+		p.bytes.Store(total)
+	}
+}
+
+func (p *transferProgress) snapshot() TransferView {
+	view := p.view
+	view.Bytes = min(p.bytes.Load(), view.Size)
+	view.ResumeBytes = p.resumed.Load()
+	return view
+}
+
+func (p *transferProgress) finish(err error, stopped bool) {
+	if p == nil {
+		return
+	}
+	m := p.owner
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.active, p.view.ID)
+	view := p.snapshot()
+	view.Finished = time.Now()
+	view.Stopped = stopped && err != nil
+	if err != nil {
+		view.Error = err.Error()
+	} else {
+		view.Bytes = view.Size
+	}
+	if len(m.recent) == recentTransfers {
+		copy(m.recent, m.recent[1:])
+		m.recent = m.recent[:recentTransfers-1]
+	}
+	m.recent = append(m.recent, view)
+}
+
+func (m *transferMonitor) snapshot() []TransferView {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	views := make([]TransferView, 0, len(m.active)+len(m.recent))
+	for _, p := range m.active {
+		views = append(views, p.snapshot())
+	}
+	slices.SortFunc(views, func(a, b TransferView) int { return a.Started.Compare(b.Started) })
+	for i := len(m.recent) - 1; i >= 0; i-- {
+		views = append(views, m.recent[i])
+	}
+	return views
+}
+
+type downloadProgressWriter struct {
+	io.Writer
+	progress *transferProgress
+}
+
+func (w downloadProgressWriter) Write(buf []byte) (int, error) {
+	n, err := w.Writer.Write(buf)
+	w.progress.bytes.Add(int64(n))
+	return n, err
+}
+
+type uploadProgressReader struct {
+	io.Reader
+	progress *transferProgress
+}
+
+func (r uploadProgressReader) Read(buf []byte) (int, error) {
+	n, err := r.Reader.Read(buf)
+	r.progress.bytes.Add(int64(n))
+	return n, err
+}
+
+func (r *run) beginTransfer(rel string, upload bool, size int64) *transferProgress {
+	p := r.transfers.start(TransferView{
+		PairID: r.pair.ID, Pair: r.pair.Name, File: rel, LocalRoot: r.pair.Local, RemoteRoot: r.pair.Remote,
+		Upload: upload, Size: size,
+	})
+	if p != nil {
+		verb := "downloading"
+		if upload {
+			verb = "uploading"
+		}
+		r.info("%s %s (%d bytes)", verb, rel, size)
+	}
+	return p
+}

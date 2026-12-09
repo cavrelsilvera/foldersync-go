@@ -1,0 +1,611 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let state = null, lastSeq = 0, logs = [], pin = '', allowExpired = false, srvDirty = false, sftpDirty = false, editing = null, browse = null;
+let savedWebDAV = null;
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in (props || {})) {
+    if (k === 'class') e.className = props[k];
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]);
+    else if (props[k] !== false && props[k] != null) e.setAttribute(k, props[k]);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid);
+  return e;
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-FolderSync': '1' } };
+  const r = await fetch(path, opt);
+  if (r.status === 401) { location.reload(); throw new Error('signed out'); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'request failed');
+  return j;
+}
+
+function msg(id, text, kind) { const m = $(id); m.textContent = text || ''; m.className = 'msg ' + (kind || ''); }
+
+function ago(t) {
+  const s = (Date.now() - new Date(t).getTime()) / 1000;
+  if (s < 10) return 'just now';
+  if (s < 90) return Math.round(s) + ' seconds ago';
+  if (s < 5400) return Math.round(s / 60) + ' minutes ago';
+  if (s < 129600) return Math.round(s / 3600) + ' hours ago';
+  return new Date(t).toLocaleString();
+}
+
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const arrows = { 'two-way': '⇄', upload: '→', download: '←' };
+const conflictNames = { 'keep-both': 'keep both', newest: 'newest wins', local: 'this machine wins', remote: 'Server copy wins', skip: 'skip and report' };
+
+function pairCard(p) {
+  const st = p.status, sum = st.summary;
+  let stat, cls = 'stat muted';
+  if (p.disabled) stat = 'Inactive: this pair does not sync until you set it to Active.';
+  else if (st.running) stat = 'Syncing…';
+  else if (st.queued) stat = 'Queued…';
+  else if (st.lastError) { stat = st.lastError; cls = 'stat err'; }
+  else if (st.lastEnd && !st.lastEnd.startsWith('0001')) {
+    stat = 'Last checked ' + ago(st.lastEnd) + '. ' + plural(sum.files, 'file') + '. Last run: ' + sum.uploaded + ' up, ' +
+      sum.downloaded + ' down, ' + (sum.deletedLocal + sum.deletedRemote) + ' deleted' +
+      (sum.conflicts ? ', ' + plural(sum.conflicts, 'conflict') : '') + (sum.warnings ? ', ' + plural(sum.warnings, 'warning') : '') + '.';
+  } else stat = 'Waiting for the first sync';
+  const tag = p.direction === 'two-way' ? conflictNames[p.conflict] : p.oneWayMode;
+  return el('div', { class: p.disabled ? 'card pair inactive' : 'card pair' },
+    el('div', { class: 'top' },
+      el('div', null,
+        el('div', { class: 'name' }, p.name, el('span', { class: 'tag' }, tag),
+          p.followLinks ? el('span', { class: 'tag' }, 'follows links') : null,
+          p.disabled ? el('span', { class: 'tag inactive' }, 'Inactive') : null),
+        el('div', { class: 'paths' }, el('code', null, p.local), el('span', { class: 'arrow' }, arrows[p.direction]), el('code', null, profileName(p) + ' ' + p.remote))),
+      el('div', { class: 'actions' },
+        st.needsConfirm ? el('button', { class: 'danger', disabled: p.disabled || st.running || st.queued, onclick: () => act('sync', { id: p.id, allowDeletes: true }) }, 'Sync and allow deletes') : null,
+        el('button', { disabled: p.disabled || st.running || st.queued, title: p.disabled ? 'Set this pair to Active to sync it' : '',
+          onclick: () => act('sync', { id: p.id }) }, 'Sync now'),
+        el('button', { onclick: () => toggleDisabled(p) }, p.disabled ? 'Set active' : 'Set inactive'),
+        el('button', { onclick: () => act('pause', { id: p.id, paused: !p.paused }) }, p.paused ? 'Include in Sync all' : 'Skip in Sync all'),
+        el('button', { onclick: () => openPair(p) }, 'Edit'),
+        el('button', { class: 'danger', onclick: () => removePair(p) }, 'Remove'))),
+    el('div', { class: cls }, stat));
+}
+
+async function act(what, body) {
+  try { await api('/api/pairs/' + what, body); refresh(); } catch (e) { alertMsg(e.message); }
+}
+function alertMsg(t) { $('offline').textContent = t; $('offline').hidden = false; setTimeout(() => { $('offline').hidden = true; }, 6000); }
+
+async function toggleDisabled(p) {
+  if (!p.disabled && (p.status.running || p.status.queued) &&
+      !confirm(p.name + ' is syncing or waiting to sync. Setting it inactive stops that sync; partly transferred files continue when you set it to Active and sync again.')) return;
+  act('disable', { id: p.id, disabled: !p.disabled });
+}
+
+async function removePair(p) {
+  if (!confirm('Remove the folder pair "' + p.name + '"?\nFiles on this machine and on the server stay where they are.')) return;
+  act('delete', { id: p.id });
+}
+
+function render() {
+  const s = state;
+  $('machine').textContent = s.machine;
+  $('ver').textContent = 'FolderSync ' + s.version;
+  $('dataDir').textContent = s.dataDir;
+  const box = $('pairs');
+  box.replaceChildren();
+  if (!s.pairs.length) {
+    box.append(el('div', { class: 'card empty' }, s.connections.some(c => c.address)
+      ? 'No folder pairs yet. Add one to start syncing.'
+      : 'Set up the server connection below, then add a folder pair.'));
+  }
+  for (const p of s.pairs) box.append(pairCard(p));
+  $('addPair').disabled = !s.connections.some(c => c.address);
+  $('syncAll').disabled = !s.pairs.some(p => !p.paused && !p.disabled && !p.status.running && !p.status.queued && !p.status.needsConfirm);
+
+  const busy = s.pairs.some(p => p.status.running), bad = s.pairs.some(p => p.status.lastError);
+  const c = $('conn');
+  c.textContent = busy ? 'syncing' : bad ? 'needs attention' : 'ready';
+  c.className = 'pill ' + (bad ? 'err' : 'ok');
+
+  renderProfileOptions('srvProfile', 'webdav');
+  renderProfileOptions('sftpProfile', 'sftp');
+  if (!srvDirty && !$('srvProfile').value) displayWebDAV(s.server);
+  if (!sftpDirty && !$('sftpProfile').value) displaySFTP(s.sftp);
+}
+
+function renderProfileOptions(control, protocol) {
+  const select = $(control);
+  const profiles = state.connections.filter(profile => profile.protocol === protocol);
+  const items = profiles.map(p => [p.id, profileLabel(p)]).concat([['new', 'New connection…']]);
+  const key = JSON.stringify(items);
+  if (select.dataset.profiles !== key) {
+    fillSelect(select, items);
+    select.dataset.profiles = key;
+  }
+}
+
+function profileLabel(profile) {
+  return profile.address ? profile.name + ' (' + profile.address + ')' : profile.name;
+}
+
+function profileName(pair) {
+  const protocol = pair.transport || 'webdav';
+  const selected = state.connections.find(p => p.protocol === protocol && p.id === (pair.connectionId || ''));
+  return selected ? selected.name : (protocol === 'sftp' ? 'SFTP' : 'WebDAV');
+}
+
+function displayWebDAV(s) {
+  savedWebDAV = s;
+  $('srvUrl').value = s.url;
+  $('srvUser').value = s.username;
+  $('srvPass').placeholder = s.hasPassword ? 'Saved for this connection' : '';
+  pin = s.pinned;
+  allowExpired = s.allowExpired;
+  showPin();
+  $('certWarn').textContent = s.certWarning;
+  $('certWarn').hidden = !s.certWarning;
+  $('srvState').textContent = s.url ? (s.hasPassword ? '' : 'Password missing') : 'Connection setup';
+  $('srvName').disabled = !$('srvProfile').value;
+  if (!$('srvProfile').value) $('srvName').value = 'Default WebDAV';
+}
+
+function displaySFTP(s) {
+  $('sftpAddress').value = s.address;
+  $('sftpUser').value = s.username;
+  $('sftpFingerprint').value = s.fingerprint;
+  $('sftpPassword').placeholder = s.hasPassword ? 'Saved for this connection' : '';
+  $('sftpName').disabled = !$('sftpProfile').value;
+  if (!$('sftpProfile').value) $('sftpName').value = 'Default SFTP';
+}
+
+async function selectProfile(protocol, id) {
+  const webdav = protocol === 'webdav';
+  const select = $(webdav ? 'srvProfile' : 'sftpProfile');
+  const name = $(webdav ? 'srvName' : 'sftpName');
+  const message = webdav ? 'srvMsg' : 'sftpMsg';
+  const fields = webdav
+    ? ['srvProfile', 'srvName', 'srvUrl', 'srvUser', 'srvPass', 'srvTest', 'srvSave', 'pinClear']
+    : ['sftpProfile', 'sftpName', 'sftpAddress', 'sftpUser', 'sftpPassword', 'sftpFingerprint', 'sftpTest', 'sftpSave'];
+  if (webdav) {
+    srvDirty = true;
+    $('certBox').hidden = true;
+    $('srvSteps').hidden = true;
+    $('srvPass').value = '';
+  } else {
+    sftpDirty = true;
+    $('sftpOffered').hidden = true;
+    $('sftpPassword').value = '';
+  }
+  select.value = id;
+  if (id !== '' && select.value !== id) {
+    msg(message, 'The saved connection list could not be loaded. Refresh the page.', 'err');
+    return;
+  }
+  for (const field of fields) $(field).disabled = true;
+  try {
+    const settings = await api('/api/connection?' + new URLSearchParams({ transport: protocol, id }));
+    const profile = state.connections.find(p => p.id === id && p.protocol === protocol);
+    name.value = profile ? profile.name : '';
+    if (webdav) displayWebDAV(settings);
+    else displaySFTP(settings);
+    msg(message, '');
+  } catch (e) {
+    msg(message, e.message, 'err');
+  } finally {
+    for (const field of fields) $(field).disabled = false;
+    name.disabled = !id;
+  }
+}
+
+function showPin() {
+  $('pinRow').hidden = !pin;
+  $('pinVal').textContent = pin ? 'SHA-256 ' + pin.match(/.{1,2}/g).join(':').toUpperCase() : '';
+  const info = $('pinInfo'), rec = savedWebDAV && savedWebDAV.pinnedCert;
+  info.replaceChildren();
+  if (!pin) return;
+  if (!rec || !rec.subject || savedWebDAV.pinned !== pin) {
+    info.textContent = savedWebDAV && savedWebDAV.pinned === pin ? 'FolderSync accepts only this certificate.' : 'Not saved yet.';
+    return;
+  }
+  const expired = new Date(rec.notAfter) < new Date();
+  info.append(rec.subject + ', issued by ' + rec.issuer + '. Valid until ',
+    el('span', { class: expired ? 'msg err' : '' }, fmtDate(rec.notAfter) + (expired ? ' (expired)' : '')),
+    '.' + (rec.approvedAt.startsWith('0001') ? '' : ' Approved on ' + fmtDate(rec.approvedAt)) + (rec.reasons && rec.reasons.length ? ', needed because: ' + rec.reasons.join(', ') + '.' : '') +
+    ' FolderSync accepts only this certificate; after you renew the certificate on the server, remove this approval and test again.');
+}
+
+function renderLog() {
+  const only = $('logFilter').checked, box = $('log');
+  const rows = logs.filter(l => !only || l.level !== 'info').slice(-400).reverse();
+  box.replaceChildren();
+  if (!rows.length) { box.append(el('div', { class: 'muted pad' }, 'No activity yet.')); return; }
+  for (const l of rows) {
+    box.append(el('div', { class: 'line ' + l.level },
+      el('span', { class: 'muted' }, new Date(l.time).toLocaleTimeString()),
+      el('span', { class: 'muted p' }, l.pair), el('span', { class: 'm' }, l.msg)));
+  }
+}
+
+async function refresh() {
+  try {
+    state = await api('/api/state');
+    $('offline').hidden = true;
+    render();
+    refreshLogInfo().catch(() => {});
+    const fresh = await api('/api/log?after=' + lastSeq);
+    if (fresh.length) {
+      if (fresh[0].seq < lastSeq) logs = [];
+      logs = logs.concat(fresh).slice(-2000);
+      lastSeq = fresh[fresh.length - 1].seq;
+      renderLog();
+    }
+  } catch (e) {
+    $('offline').textContent = 'The engine does not answer. The page reconnects when it runs again.';
+    $('offline').hidden = false;
+    $('conn').textContent = 'offline'; $('conn').className = 'pill err';
+    lastSeq = 0; logs = [];
+  }
+}
+
+// ---- server connection ----
+function srvInput() {
+  const pw = $('srvPass').value;
+  return { connectionId: $('srvProfile').value, name: $('srvName').value.trim(), url: $('srvUrl').value.trim(), username: $('srvUser').value.trim(), password: pw ? pw : null, pinned: pin, allowExpired: allowExpired && !!pin };
+}
+
+const allSteps = ['Address', 'DNS lookup', 'TCP connection', 'TLS handshake', 'Certificate', 'WebDAV sign-in'];
+
+function showSteps(r) {
+  const box = $('srvSteps');
+  box.replaceChildren();
+  const done = new Map(r.steps.map(st => [st.name, st]));
+  const failed = r.steps.some(st => !st.ok);
+  for (const name of allSteps.concat(r.steps.map(st => st.name).filter(n => !allSteps.includes(n)))) {
+    const st = done.get(name);
+    const later = allSteps.slice(allSteps.indexOf(name) + 1).some(n => done.has(n));
+    if (!st && (later || !failed)) continue; // skipped on purpose, e.g. DNS for an IP address
+    box.append(el('div', { class: 'step ' + (st ? (st.ok ? 'ok' : 'bad') : 'skip') },
+      el('span', { class: 'mark' }, st ? (st.ok ? '\u2713' : '\u2717') : '\u2013'),
+      el('span', null, name),
+      el('span', { class: 'd' }, st ? st.detail : 'not reached')));
+  }
+  box.hidden = false;
+}
+
+async function testServer(input = srvInput()) {
+  msg('srvMsg', 'Testing\u2026'); $('certBox').hidden = true; $('srvSteps').hidden = true;
+  try {
+    const r = await api('/api/server/test', input);
+    showSteps(r);
+    if (r.ok) { msg('srvMsg', 'Connection works.', 'ok'); return true; }
+    if (r.cert && r.needsApproval) showCert(r.cert);
+    const failed = r.steps.find(st => !st.ok);
+    msg('srvMsg', 'The test stopped at: ' + (failed ? failed.name : 'unknown') + '.', 'err');
+  } catch (e) { msg('srvMsg', e.message, 'err'); }
+  return false;
+}
+
+const fmtDate = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+function showCert(c) {
+  const box = $('certBox');
+  const dateBad = c.problems.some(p => p.code === 'expired' || p.code === 'not-yet-valid');
+  const expired = c.problems.some(p => p.code === 'expired');
+  const approve = async () => { pin = c.fingerprint; allowExpired = dateBad; srvDirty = true; showPin(); box.hidden = true; await testServer(); };
+  const left = c.daysLeft < 0 ? ' (expired)' : ' (' + c.daysLeft + ' days left)';
+  let action;
+  if (dateBad) {
+    const btn = el('button', { class: 'danger', disabled: true, onclick: approve },
+      expired ? 'Use the expired certificate anyway' : 'Use this certificate anyway');
+    const chk = el('input', { type: 'checkbox', onchange: ev => { btn.disabled = !ev.target.checked; } });
+    action = el('div', null,
+      el('div', null, expired
+        ? 'Fix: renew the certificate on the server (DSM: Control Panel, Security, Certificate), then test again.'
+        : 'Fix: correct the date and time on this machine and on the server, then test again.'),
+      el('label', { class: 'check' }, chk,
+        'I checked the SHA-256 fingerprint against DSM and accept a certificate that is outside its validity dates.'),
+      btn);
+  } else {
+    action = el('div', null,
+      el('div', null, 'Compare the fingerprint with the one in DSM under Control Panel, Security, Certificate. Approve it only when both match.'),
+      el('button', { onclick: approve }, 'Approve this certificate'));
+  }
+  box.className = 'banner ' + (dateBad ? 'error' : 'warn');
+  box.replaceChildren(
+    el('strong', null, dateBad ? (expired ? 'The server certificate has expired.' : 'The server certificate is not valid yet.')
+      : 'This machine does not trust the server certificate.'),
+    el('ul', null, ...c.problems.map(p => el('li', { class: (p.code === 'expired' || p.code === 'not-yet-valid') ? 'date' : '' }, p.text))),
+    el('dl', null,
+      el('dt', null, 'Issued to'), el('dd', null, c.subject),
+      el('dt', null, 'Issued by'), el('dd', null, c.issuer + (c.selfSigned ? ' (self-signed)' : '')),
+      el('dt', null, 'Host names'), el('dd', null, c.names.length ? c.names.join(', ') : 'none'),
+      el('dt', null, 'Valid from'), el('dd', null, fmtDate(c.notBefore)),
+      el('dt', null, 'Valid until'), el('dd', null, fmtDate(c.notAfter) + left),
+      el('dt', null, 'SHA-256'), el('dd', null, el('code', null, c.fingerprint.match(/.{1,2}/g).join(':').toUpperCase())),
+      el('dt', null, 'Chain sent'), el('dd', null, ...c.chain.map((x, i) => el('div', { class: (x.expired || x.notYet) ? 'msg err' : '' },
+        (i + 1) + '. ' + x.role + ': ' + x.subject + ', valid ' + fmtDate(x.notBefore) + ' to ' + fmtDate(x.notAfter) +
+        (x.expired ? ' (expired)' : x.notYet ? ' (not valid yet)' : ''))))),
+    action);
+  box.hidden = false;
+}
+
+async function saveServer() {
+  const input = srvInput();
+  if (!(await testServer(input))) { msg('srvMsg', $('srvMsg').textContent + ' Not saved.', 'err'); return; }
+  try {
+    const result = await api('/api/server', input);
+    await refresh();
+    await selectProfile('webdav', result.connectionId);
+    msg('srvMsg', 'WebDAV connection saved.', 'ok');
+  } catch (e) { msg('srvMsg', e.message, 'err'); }
+}
+
+async function sftpAction(save) {
+  const body = {
+    connectionId: $('sftpProfile').value, name: $('sftpName').value.trim(),
+    address: $('sftpAddress').value.trim(),
+    username: $('sftpUser').value.trim(),
+    fingerprint: $('sftpFingerprint').value.trim(),
+    password: $('sftpPassword').value || null,
+  };
+  const offered = $('sftpOffered');
+  offered.hidden = true;
+  msg('sftpMsg', 'Connecting to the SFTP server…');
+  for (const id of ['sftpProfile', 'sftpName', 'sftpAddress', 'sftpUser', 'sftpFingerprint', 'sftpPassword', 'sftpTest', 'sftpSave']) $(id).disabled = true;
+  try {
+    if (save) {
+      const result = await api('/api/sftp', body);
+      await refresh();
+      await selectProfile('sftp', result.connectionId);
+      msg('sftpMsg', 'SFTP connection saved.', 'ok');
+    } else {
+      const result = await api('/api/sftp/test', body);
+      msg('sftpMsg', result.ok ? 'SFTP sign-in succeeded. Select Save connection to apply.' + (result.resumeText ? ' ' + result.resumeText : '') : result.error, result.ok ? 'ok' : 'err');
+      if (!result.ok && result.fingerprint) {
+        offered.textContent = result.fingerprint;
+        offered.hidden = false;
+      }
+    }
+  } catch (e) {
+    msg('sftpMsg', e.message, 'err');
+  } finally {
+    for (const id of ['sftpProfile', 'sftpName', 'sftpAddress', 'sftpUser', 'sftpFingerprint', 'sftpPassword', 'sftpTest', 'sftpSave']) $(id).disabled = false;
+    $('sftpName').disabled = !$('sftpProfile').value;
+  }
+}
+
+// ---- folder pair dialog ----
+function pairVisibility() {
+  const direction = $('pDirection').value;
+  const two = direction === 'two-way';
+  $('pModeWrap').hidden = two; $('pConflictWrap').hidden = !two;
+  const once = $('pUploadOnce');
+  once.hidden = once.disabled = direction !== 'upload';
+  if (once.disabled && $('pMode').value === once.value) $('pMode').value = 'copy';
+}
+
+function pairConnections(id) {
+  const profiles = state.connections.filter(c => c.protocol === $('pTransport').value && c.address);
+  const select = $('pConnection');
+  select.replaceChildren();
+  for (const profile of profiles) {
+    select.append(el('option', { value: profile.id }, profileLabel(profile)));
+  }
+  if (profiles.some(profile => profile.id === id)) select.value = id;
+  $('pRemoteBrowse').disabled = !profiles.length;
+}
+
+function openPair(p) {
+  editing = p || null;
+  $('pairTitle').textContent = p ? 'Edit folder pair' : 'Add folder pair';
+  $('pName').value = p ? p.name : '';
+  $('pLocal').value = p ? p.local : '';
+  $('pRemote').value = p ? p.remote : '';
+  $('pTransport').value = p ? (p.transport || 'webdav') : (state.connections.find(c => c.address)?.protocol || 'webdav');
+  pairConnections(p ? p.connectionId || '' : '');
+  $('pDirection').value = p ? p.direction : 'upload';
+  $('pMode').value = p ? p.oneWayMode : 'copy';
+  $('pConflict').value = p ? p.conflict : 'keep-both';
+  $('pFollow').checked = p ? p.followLinks : false;
+  $('pHard').checked = p ? p.preserveHardlinks : false;
+  msg('pairMsg', ''); pairVisibility();
+  $('pairDlg').showModal();
+}
+
+async function savePair(ev) {
+  ev.preventDefault();
+  if ($('pConnection').selectedIndex < 0) {
+    msg('pairMsg', 'Save a connection for this protocol first.', 'err');
+    return;
+  }
+  const p = { ...(editing || {}),
+    id: editing ? editing.id : '', paused: editing ? editing.paused : false,
+    uploadFiles: editing?.uploadFiles ?? 0, downloadFiles: editing?.downloadFiles ?? 0,
+    transport: $('pTransport').value, connectionId: $('pConnection').value,
+    name: $('pName').value.trim(), local: $('pLocal').value.trim(), remote: $('pRemote').value.trim(),
+    direction: $('pDirection').value, oneWayMode: $('pMode').value, conflict: $('pConflict').value,
+    followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked };
+  if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&
+      !confirm('Mirror mode moves files to trash on the destination when the source does not have them. Continue?')) return;
+  try {
+    if (editing) {
+      msg('pairMsg', 'Checking\u2026');
+      const pv = await api('/api/pairs/preview-change', p);
+      msg('pairMsg', '');
+      if (pv.localChanged || pv.remoteChanged || pv.protocolChanged || pv.connectionChanged) { askMove(p, pv); return; }
+    }
+    await api('/api/pairs', p); $('pairDlg').close(); refresh();
+  } catch (e) { msg('pairMsg', e.message, 'err'); }
+}
+
+// ---- a changed folder location: move, re-scan or cancel ----
+function askMove(p, pv) {
+  $('moveTitle').textContent = (pv.protocolChanged || pv.connectionChanged) ? 'The connection changed' : 'The folder location changed';
+  const what = $('moveWhat');
+  what.replaceChildren();
+  const line = (label, from, to) => el('p', null, label + ': ', el('code', null, from), ' \u2192 ', el('code', null, to));
+  if (pv.localChanged) what.append(line('Folder on this machine', pv.oldLocal, pv.newLocal));
+  if (pv.remoteChanged) what.append(line('Folder on the server', pv.oldRemote, pv.newRemote));
+  what.append(el('p', null, 'This pair has ' + plural(pv.tracked, 'synced file') + '.'));
+  $('moveHow').textContent = pv.canMove ? pv.moveHow : (pv.moveHow || '');
+  $('moveBlocked').textContent = pv.canMove ? '' : 'Not available: ' + pv.moveBlocked + '.';
+  $('moveRescan').textContent = pv.rescanEffect;
+  $('moveRunning').hidden = !pv.running;
+  $('moveGo').disabled = !pv.canMove; $('moveRescanBtn').disabled = false;
+  msg('moveMsg', '');
+  const go = async how => {
+    $('moveGo').disabled = true; $('moveRescanBtn').disabled = true;
+    msg('moveMsg', how === 'move' ? 'Moving\u2026 Keep this page open.' : 'Saving\u2026');
+    try {
+      await api('/api/pairs', Object.assign({ onPathChange: how }, p));
+      $('moveDlg').close(); $('pairDlg').close(); refresh();
+    } catch (e) { msg('moveMsg', e.message, 'err'); $('moveGo').disabled = !pv.canMove; $('moveRescanBtn').disabled = false; }
+  };
+  $('moveGo').onclick = () => go('move');
+  $('moveRescanBtn').onclick = () => go('rescan');
+  $('moveCancel').onclick = () => $('moveDlg').close();
+  $('moveDlg').showModal();
+}
+
+// ---- full log ----
+let logInfoAt = 0;
+function logLinks() {
+  const q = new URLSearchParams();
+  if ($('logDay').value) q.set('day', $('logDay').value);
+  if ($('logPair').value) q.set('pair', $('logPair').value);
+  if ($('logLevel').value) q.set('problems', '1');
+  $('logOpen').href = '/logfile?' + q.toString();
+  q.set('download', '1');
+  $('logDown').href = '/logfile?' + q.toString();
+}
+function fillSelect(sel, items) {
+  const cur = sel.value;
+  sel.replaceChildren(...items.map(([v, t]) => el('option', { value: v }, t)));
+  if (items.some(([v]) => v === cur)) sel.value = cur;
+}
+async function refreshLogInfo() {
+  if (Date.now() - logInfoAt < 30000) return;
+  logInfoAt = Date.now();
+  const li = await api('/api/logs');
+  fillSelect($('logDay'), [['', 'Today (' + li.today + ')']].concat(li.days.map(d => [d, d])));
+  fillSelect($('logPair'), [['', 'All pairs']].concat(state.pairs.map(p => [p.name, p.name])));
+  $('logFile').textContent = li.file; $('logArchive').textContent = li.archive;
+  $('logNote').textContent = li.note || '';
+  $('ignored').textContent = li.ignored.join(', ');
+  if (document.activeElement !== $('logKeep')) $('logKeep').value = li.keepDays;
+  logLinks();
+}
+
+// ---- folder picker ----
+async function openBrowse(kind) {
+  browse = { kind, path: '', transport: $('pTransport').value, connectionId: $('pConnection').value };
+  $('browseTitle').textContent = kind === 'local' ? 'Choose a folder on this machine' : 'Choose a folder on the server';
+  $('browseNewRow').hidden = true; $('browseNew').disabled = false;
+  $('browseDlg').showModal();
+  loadBrowse(kind === 'local' ? $('pLocal').value.trim() : ($('pRemote').value.trim() || '/'), true);
+}
+
+async function loadBrowse(path, fallback) {
+  msg('browseMsg', 'Loading…');
+  try {
+    const q = new URLSearchParams({ path, transport: browse.transport, connectionId: browse.connectionId });
+    const l = await api('/api/browse/' + browse.kind + '?' + q);
+    browse.path = l.path; browse.parent = l.parent; browse.dirs = l.dirs;
+    $('browseNew').hidden = browse.kind !== 'remote';
+    $('browsePath').textContent = l.path || 'This machine';
+    $('browseUp').disabled = !l.path || (browse.kind === 'remote' && l.path === '/');
+    $('browseSelect').disabled = !l.path;
+    const list = $('browseList');
+    list.replaceChildren();
+    if (!l.dirs.length) list.append(el('div', { class: 'muted pad' }, 'No folders inside.'));
+    for (const d of l.dirs) {
+      const name = l.path ? d.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : d;
+      const b = el('button', { type: 'button', onclick: () => loadBrowse(d) }, name);
+      if (d === browse.reveal) { b.classList.add('sel'); setTimeout(() => b.scrollIntoView({ block: 'nearest' })); }
+      list.append(b);
+    }
+    msg('browseMsg', '');
+  } catch (e) {
+    if (fallback) return loadBrowse(browse.kind === 'local' ? '' : '/');
+    msg('browseMsg', e.message, 'err');
+  }
+}
+
+// ---- wiring ----
+$('addPair').onclick = () => openPair(null);
+$('syncAll').onclick = () => act('sync-all', {});
+$('pairCancel').onclick = () => $('pairDlg').close();
+$('pairForm').addEventListener('submit', savePair);
+$('pDirection').onchange = pairVisibility;
+$('pTransport').onchange = () => pairConnections('');
+$('pLocalBrowse').onclick = () => openBrowse('local');
+$('pRemoteBrowse').onclick = () => openBrowse('remote');
+for (const id of ['logDay', 'logPair', 'logLevel']) $(id).addEventListener('change', logLinks);
+$('logKeepSave').onclick = async () => {
+  try { await api('/api/logs/keep', { days: Math.max(0, Math.round(parseFloat($('logKeep').value || '0'))) }); logInfoAt = 0; msg('logMsg', 'Saved.', 'ok'); }
+  catch (e) { msg('logMsg', e.message, 'err'); }
+};
+$('browseCancel').onclick = () => $('browseDlg').close();
+$('browseUp').onclick = () => loadBrowse(browse.kind === 'local' ? (browse.parent || '') : (browse.parent || '/'));
+$('browseSelect').onclick = () => {
+  $(browse.kind === 'local' ? 'pLocal' : 'pRemote').value = browse.path;
+  if (browse.kind === 'local' && !$('pName').value) $('pName').value = browse.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+  $('browseDlg').close();
+};
+for (const id of ['srvUrl', 'srvUser', 'srvPass']) $(id).addEventListener('input', () => { srvDirty = true; });
+$('srvUrl').addEventListener('input', () => { pin = ''; allowExpired = false; showPin(); $('certBox').hidden = true; $('srvSteps').hidden = true; });
+$('pinClear').onclick = () => { pin = ''; allowExpired = false; srvDirty = true; showPin(); };
+$('srvTest').onclick = testServer;
+$('srvSave').onclick = saveServer;
+$('srvProfile').onchange = ev => selectProfile('webdav', ev.target.value);
+$('sftpProfile').onchange = ev => selectProfile('sftp', ev.target.value);
+for (const id of ['sftpAddress', 'sftpUser', 'sftpPassword', 'sftpFingerprint']) $(id).addEventListener('input', () => { sftpDirty = true; });
+$('sftpTest').onclick = () => sftpAction(false);
+$('sftpSave').onclick = () => sftpAction(true);
+$('logFilter').onchange = renderLog;
+refresh();
+setInterval(refresh, 2000);
+
+// ---- new remote folder ----
+const reservedPrefix = '.fsync-';
+function folderNameProblem(name, existing) {
+  if (!name) return 'Enter a name for the new folder.';
+  if (name === '.' || name === '..') return 'Choose a name other than . or ..';
+  if (/[\/\\]/.test(name)) return 'A folder name cannot contain / or \\.';
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(name)) return 'The name contains a control character.';
+  if (name.toLowerCase().startsWith(reservedPrefix)) return 'Names starting with ' + reservedPrefix + ' are reserved for FolderSync.';
+  if (new TextEncoder().encode(name).length > 255) return 'The name is too long: keep it under 256 bytes.';
+  const lower = name.toLowerCase();
+  const taken = existing.map(d => d.split('/').pop()).find(n => n.toLowerCase() === lower);
+  if (taken) return 'A folder named ' + taken + ' is already here.';
+  return '';
+}
+function showNewFolder(show) {
+  $('browseNewRow').hidden = !show; $('browseNew').disabled = show; $('browseNewName').value = '';
+  msg('browseMsg', show ? 'Type a name for the new folder in ' + browse.path + '.' : '');
+  if (show) $('browseNewName').focus();
+}
+async function createFolder() {
+  const name = $('browseNewName').value.trim();
+  const problem = folderNameProblem(name, browse.dirs || []);
+  if (problem) { msg('browseMsg', problem, 'err'); $('browseNewName').focus(); return; }
+  $('browseCreate').disabled = true;
+  msg('browseMsg', 'Creating ' + name + '…');
+  try {
+    const r = await api('/api/browse/remote/mkdir', { path: browse.path, name, transport: browse.transport,
+      connectionId: browse.connectionId, existing: browse.dirs || [] });
+    showNewFolder(false);
+    browse.reveal = r.path;
+    await loadBrowse(browse.path);
+    browse.reveal = '';
+    msg('browseMsg', 'Created ' + name + '.', 'ok');
+  } catch (e) {
+    const t = e.message || 'request failed';
+    msg('browseMsg', t.charAt(0).toUpperCase() + t.slice(1) + '.', 'err');
+  } finally { $('browseCreate').disabled = false; }
+}
+$('browseNew').onclick = () => showNewFolder(true);
+$('browseNewCancel').onclick = () => showNewFolder(false);
+$('browseCreate').onclick = createFolder;
+$('browseNewName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); createFolder(); } });

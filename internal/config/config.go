@@ -1,0 +1,264 @@
+// Package config holds the persisted settings of the app.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+const (
+	ProtocolWebDAV = "webdav"
+	ProtocolSFTP   = "sftp"
+
+	DirTwoWay   = "two-way"
+	DirUpload   = "upload"
+	DirDownload = "download"
+
+	ModeCopy       = "copy"
+	ModeMirror     = "mirror"
+	ModeUploadOnce = "upload-once"
+
+	ConflictKeepBoth = "keep-both"
+	ConflictNewest   = "newest"
+	ConflictLocal    = "local"
+	ConflictRemote   = "remote"
+	ConflictSkip     = "skip"
+)
+
+type Server struct {
+	URL          string      `json:"url"`
+	Username     string      `json:"username"`
+	PinnedSHA256 string      `json:"pinnedSha256"`     // hex SHA-256 of the approved server certificate, empty = system trust
+	AllowExpired bool        `json:"allowExpired"`     // use the approved certificate outside its validity dates
+	Pinned       *PinnedCert `json:"pinned,omitempty"` // what was approved, for display
+}
+
+// PinnedCert records which certificate the user approved, and when.
+type PinnedCert struct {
+	Subject    string    `json:"subject"`
+	Issuer     string    `json:"issuer"`
+	NotBefore  time.Time `json:"notBefore"`
+	NotAfter   time.Time `json:"notAfter"`
+	ApprovedAt time.Time `json:"approvedAt"`
+	Reasons    []string  `json:"reasons"` // why it needed approval, e.g. self-signed
+}
+
+type SFTPServer struct {
+	Address     string `json:"address"`
+	Username    string `json:"username"`
+	Fingerprint string `json:"fingerprint"`
+	// NoUploadResume is set when the server refused to reopen a partial upload.
+	NoUploadResume bool `json:"noUploadResume,omitempty"`
+}
+
+type Connection struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Protocol string     `json:"protocol"`
+	WebDAV   Server     `json:"webdav,omitzero"`
+	SFTP     SFTPServer `json:"sftp,omitzero"`
+}
+
+type Pair struct {
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Local             string `json:"local"`
+	Remote            string `json:"remote"`
+	Transport         string `json:"transport,omitempty"`
+	ConnectionID      string `json:"connectionId,omitempty"`
+	UploadFiles       int    `json:"uploadFiles,omitempty"`
+	DownloadFiles     int    `json:"downloadFiles,omitempty"`
+	Direction         string `json:"direction"`
+	OneWayMode        string `json:"oneWayMode"`
+	Conflict          string `json:"conflict"`
+	FollowLinks       bool   `json:"followLinks"`
+	PreserveHardlinks bool   `json:"preserveHardlinks"`
+	MonitorLocal      bool   `json:"monitorLocal,omitempty"`
+	AutoSync          bool   `json:"autoSync,omitempty"`
+	AutoDeletes       bool   `json:"autoDeletes,omitempty"`
+	CheckSeconds      int    `json:"checkSeconds,omitempty"` // automatic server check interval; 0 uses the default
+	Paused            bool   `json:"paused"`                 // skip in Sync all
+	Disabled          bool   `json:"disabled,omitempty"`     // never syncs
+}
+
+const MaxTransferFiles = 12
+const MaxUploadFiles = MaxTransferFiles
+
+// Limits of a pair's automatic server check interval, in seconds.
+const (
+	DefaultCheckSeconds = 60
+	MinCheckSeconds     = 15
+	MaxCheckSeconds     = 3600
+)
+
+// ClampCheckSeconds maps a stored interval into the allowed range; 0 is the default.
+func ClampCheckSeconds(seconds int) int {
+	if seconds == 0 {
+		return DefaultCheckSeconds
+	}
+	return min(MaxCheckSeconds, max(MinCheckSeconds, seconds))
+}
+
+// CheckInterval is how long after its last run the pair is checked again.
+// Pairs without their own value use fallback.
+func (p Pair) CheckInterval(fallback time.Duration) time.Duration {
+	if p.CheckSeconds == 0 {
+		return fallback
+	}
+	return time.Duration(ClampCheckSeconds(p.CheckSeconds)) * time.Second
+}
+
+func (p Pair) UploadLimit() int   { return min(MaxTransferFiles, max(1, p.UploadFiles)) }
+func (p Pair) DownloadLimit() int { return min(MaxTransferFiles, max(1, p.DownloadFiles)) }
+
+type Config struct {
+	Machine     string       `json:"machine"`
+	Server      Server       `json:"server"`
+	SFTP        SFTPServer   `json:"sftp,omitzero"`
+	Connections []Connection `json:"connections,omitempty"`
+	Pairs       []Pair       `json:"pairs"`
+	// LogKeepDays is how long archived logs stay: 0 = default (90), -1 = forever.
+	LogKeepDays int `json:"logKeepDays,omitempty"`
+}
+
+// Protocol returns the stored transport, using WebDAV for older pairs.
+func (p Pair) Protocol() string {
+	if p.Transport == "" {
+		return ProtocolWebDAV
+	}
+	return p.Transport
+}
+
+// Normalize fills defaults and rejects values the engine does not know.
+func (p *Pair) Normalize() error {
+	if p.Protocol() != ProtocolWebDAV && p.Protocol() != ProtocolSFTP {
+		return errors.New("unknown transfer protocol")
+	}
+	if p.UploadFiles < 0 || p.UploadFiles > MaxUploadFiles {
+		return errors.New("simultaneous uploads must be between 1 and 12")
+	}
+	if p.DownloadFiles < 0 || p.DownloadFiles > MaxTransferFiles {
+		return errors.New("simultaneous downloads must be between 1 and 12")
+	}
+	if p.Local == "" || p.Remote == "" {
+		return errors.New("local folder and remote folder are both required")
+	}
+	if !filepath.IsAbs(p.Local) {
+		return errors.New("local folder must be an absolute path")
+	}
+	p.Local = filepath.Clean(p.Local)
+	if p.Remote[0] != '/' {
+		p.Remote = "/" + p.Remote
+	}
+	switch p.Direction {
+	case DirTwoWay, DirUpload, DirDownload:
+	case "":
+		p.Direction = DirTwoWay
+	default:
+		return errors.New("unknown direction " + p.Direction)
+	}
+	switch p.OneWayMode {
+	case ModeCopy, ModeMirror:
+	case ModeUploadOnce:
+		if p.Direction != DirUpload {
+			return errors.New("Upload once requires Upload only")
+		}
+	case "":
+		p.OneWayMode = ModeCopy
+	default:
+		return errors.New("unknown one-way mode " + p.OneWayMode)
+	}
+	switch p.Conflict {
+	case ConflictKeepBoth, ConflictNewest, ConflictLocal, ConflictRemote, ConflictSkip:
+	case "":
+		p.Conflict = ConflictKeepBoth
+	default:
+		return errors.New("unknown conflict strategy " + p.Conflict)
+	}
+	if p.CheckSeconds != 0 {
+		p.CheckSeconds = ClampCheckSeconds(p.CheckSeconds)
+	}
+	if p.Name == "" {
+		p.Name = filepath.Base(p.Local)
+	}
+	if p.ID == "" {
+		p.ID = NewID()
+	}
+	return nil
+}
+
+func NewID() string {
+	b := make([]byte, 6)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// File is a config file guarded by a mutex.
+type File struct {
+	mu   sync.Mutex
+	path string
+	cfg  Config
+}
+
+func Open(dir string) (*File, error) {
+	f := &File{path: filepath.Join(dir, "config.json")}
+	b, err := os.ReadFile(f.path)
+	if err == nil {
+		if err := json.Unmarshal(b, &f.cfg); err != nil {
+			return nil, errors.New("config.json is not valid JSON: " + err.Error())
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	for i := range f.cfg.Pairs {
+		if f.cfg.Pairs[i].CheckSeconds != 0 {
+			f.cfg.Pairs[i].CheckSeconds = ClampCheckSeconds(f.cfg.Pairs[i].CheckSeconds)
+		}
+	}
+	if f.cfg.Machine == "" {
+		h, _ := os.Hostname()
+		if h == "" {
+			h = "machine"
+		}
+		f.cfg.Machine = h
+	}
+	return f, nil
+}
+
+// Get returns a copy.
+func (f *File) Get() Config {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cfg
+	c.Pairs = append([]Pair(nil), f.cfg.Pairs...)
+	c.Connections = append([]Connection(nil), f.cfg.Connections...)
+	return c
+}
+
+// Update applies fn and saves the file.
+func (f *File) Update(fn func(*Config) error) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cfg
+	c.Pairs = append([]Pair(nil), f.cfg.Pairs...)
+	c.Connections = append([]Connection(nil), f.cfg.Connections...)
+	if err := fn(&c); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	tmp := f.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, f.path); err != nil {
+		return err
+	}
+	f.cfg = c
+	return nil
+}

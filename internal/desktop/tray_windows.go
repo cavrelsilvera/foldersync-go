@@ -1,0 +1,112 @@
+package desktop
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/lxn/walk"
+	"github.com/lxn/win"
+)
+
+type desktopTray struct {
+	window          *walk.MainWindow
+	setVisible      func(bool) error
+	hidden          bool
+	reopenMaximized bool
+}
+
+func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error) {
+	notify, err := walk.NewNotifyIcon(window)
+	if err != nil {
+		return nil, err
+	}
+	installed := false
+	defer func() {
+		if !installed {
+			notify.Dispose()
+		}
+	}()
+	tray := &desktopTray{window: window, setVisible: notify.SetVisible}
+	if err := notify.SetIcon(icon); err != nil {
+		return nil, err
+	}
+	if err := notify.SetToolTip("FolderSync"); err != nil {
+		return nil, err
+	}
+	actions := []struct {
+		label string
+		run   func()
+	}{
+		{"Open FolderSync", tray.restore},
+		{"Quit", func() { tray.restore(); window.Close() }},
+	}
+	for _, command := range actions {
+		action := walk.NewAction()
+		if err := action.SetText(command.label); err != nil {
+			return nil, err
+		}
+		action.Triggered().Attach(command.run)
+		if err := notify.ContextMenu().Actions().Add(action); err != nil {
+			return nil, err
+		}
+	}
+	notify.MouseUp().Attach(func(_, _ int, button walk.MouseButton) {
+		if button == walk.LeftButton {
+			tray.restore()
+		}
+	})
+	window.BoundsChanged().Attach(tray.minimized)
+	window.Disposing().Attach(func() { notify.Dispose() })
+	installed = true
+	return tray, nil
+}
+
+func (t *desktopTray) minimized() {
+	if t.hidden || !win.IsIconic(t.window.Handle()) {
+		return
+	}
+	t.hide()
+}
+
+func (t *desktopTray) hide() bool {
+	// Keep the window accessible if the notification area is unavailable.
+	if err := t.setVisible(true); err != nil {
+		return false
+	}
+	t.hidden = true
+	t.window.SetVisible(false)
+	return true
+}
+
+func (t *desktopTray) restore() {
+	if t.hidden {
+		show := int32(win.SW_RESTORE)
+		if t.reopenMaximized {
+			show = win.SW_MAXIMIZE
+			t.reopenMaximized = false
+		}
+		win.ShowWindow(t.window.Handle(), show)
+		t.window.SetVisible(true)
+		t.hidden = false
+		t.setVisible(false)
+	}
+	win.SetForegroundWindow(t.window.Handle())
+}
+
+func (d *desktop) startTray() (*walk.Icon, *desktopTray, error) {
+	// rsrc assigns ID 1 to the manifest and ID 2 to the icon group.
+	icon, err := walk.NewIconFromResourceId(2)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not load the FolderSync icon: %w", err)
+	}
+	if err := d.window.SetIcon(icon); err != nil {
+		icon.Dispose()
+		return nil, nil, err
+	}
+	tray, err := installTray(d.window, icon)
+	if err != nil {
+		message, _, _ := strings.Cut(err.Error(), "\n")
+		d.app.Log("", "warn", "notification area unavailable: "+message)
+	}
+	return icon, tray, nil
+}

@@ -1,0 +1,197 @@
+package desktop
+
+import (
+	"fmt"
+
+	"github.com/lxn/walk"
+	ui "github.com/lxn/walk/declarative"
+	"github.com/lxn/win"
+)
+
+// navRail is the left navigation: owner-drawn page names on the canvas
+// color, with the current page tinted and marked by a primary bar. It keeps
+// the CurrentIndex/SetCurrentIndex shape of the tab widget it replaces.
+//
+// Keyboard: Up, Down, Home and End move between pages while the rail has
+// focus; Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down and Ctrl+Page Up work
+// anywhere in the window. walk runs shortcut actions before the dialog
+// manager would take the arrow keys for itself.
+type navRail struct {
+	control *walk.CustomWidget
+	titles  []string
+	pages   []*walk.Composite
+	refs    []**walk.Composite
+	current int
+	changed func()
+	body    *walk.Font
+	strong  *walk.Font
+	title   *walk.Font
+}
+
+// Rail geometry at 96 DPI.
+const (
+	railWidth      = 200
+	railItemHeight = 40
+	railTop        = 76 // below the app name
+)
+
+func (n *navRail) widget() ui.CustomWidget {
+	return ui.CustomWidget{
+		AssignTo: &n.control, PaintPixels: n.paint, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+		MinSize: ui.Size{Width: railWidth}, MaxSize: ui.Size{Width: railWidth}, Style: win.WS_TABSTOP,
+	}
+}
+
+// page turns a page description into one of the rail's stacked pages.
+func (n *navRail) page(description ui.TabPage) ui.Composite {
+	title, _ := description.Title.(string)
+	n.titles = append(n.titles, title)
+	// Each page gets its own pointer: an element of a growing slice moves.
+	target := new(*walk.Composite)
+	n.refs = append(n.refs, target)
+	return ui.Composite{AssignTo: target, Layout: description.Layout, Children: description.Children,
+		Visible: len(n.refs) == 1, StretchFactor: 1}
+}
+
+// attach wires input once the window exists.
+func (n *navRail) attach(window *walk.MainWindow) {
+	for _, ref := range n.refs {
+		n.pages = append(n.pages, *ref)
+	}
+	n.body, _ = walk.NewFont("Segoe UI", 10, 0)
+	n.strong, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
+	n.title, _ = walk.NewFont(titleFamily(), 16, 0)
+	n.control.Disposing().Attach(func() {
+		for _, font := range []*walk.Font{n.body, n.strong, n.title} {
+			if font != nil {
+				font.Dispose()
+			}
+		}
+	})
+	n.control.MouseDown().Attach(func(x, y int, button walk.MouseButton) {
+		if button != walk.LeftButton {
+			return
+		}
+		if i := n.itemAt(y); i >= 0 {
+			n.SetCurrentIndex(i)
+			n.control.SetFocus()
+		}
+	})
+	n.control.FocusedChanged().Attach(func() { n.control.Invalidate() })
+	n.control.Accessibility().SetRole(walk.AccRolePageTabList)
+	step := func(delta int) func() {
+		return func() { n.SetCurrentIndex((n.current + delta + len(n.pages)) % len(n.pages)) }
+	}
+	shortcut := func(list *walk.ActionList, key walk.Key, modifiers walk.Modifiers, run func()) {
+		action := walk.NewAction()
+		action.SetShortcut(walk.Shortcut{Modifiers: modifiers, Key: key})
+		action.Triggered().Attach(run)
+		list.Add(action)
+	}
+	rail := n.control.ShortcutActions()
+	shortcut(rail, walk.KeyDown, 0, step(1))
+	shortcut(rail, walk.KeyUp, 0, step(-1))
+	shortcut(rail, walk.KeyHome, 0, func() { n.SetCurrentIndex(0) })
+	shortcut(rail, walk.KeyEnd, 0, func() { n.SetCurrentIndex(len(n.pages) - 1) })
+	all := window.ShortcutActions()
+	shortcut(all, walk.KeyTab, walk.ModControl, step(1))
+	shortcut(all, walk.KeyTab, walk.ModControl|walk.ModShift, step(-1))
+	shortcut(all, walk.KeyNext, walk.ModControl, step(1))
+	shortcut(all, walk.KeyPrior, walk.ModControl, step(-1))
+	n.describe()
+}
+
+func (n *navRail) CurrentIndex() int { return n.current }
+
+func (n *navRail) SetCurrentIndex(index int) error {
+	if index < 0 || index >= len(n.pages) {
+		return fmt.Errorf("no page %d", index)
+	}
+	if index == n.current {
+		return nil
+	}
+	// Show the new page before hiding the old one, so focus never lands
+	// nowhere. Suspended, the window never lays out both pages at once,
+	// which would grow it to fit their sum.
+	form := n.control.Form()
+	form.SetSuspended(true)
+	n.pages[index].SetVisible(true)
+	n.pages[n.current].SetVisible(false)
+	form.SetSuspended(false)
+	n.current = index
+	n.control.Invalidate()
+	n.describe()
+	if n.changed != nil {
+		n.changed()
+	}
+	return nil
+}
+
+func (n *navRail) describe() {
+	n.control.Accessibility().SetName(n.titles[n.current] + ", page " + fmt.Sprint(n.current+1) + " of " + fmt.Sprint(len(n.titles)))
+}
+
+func (n *navRail) itemRect(i int, width, dpi int) walk.Rectangle {
+	return walk.Rectangle{X: 0, Y: scalePixels(railTop+i*railItemHeight, dpi), Width: width - 1, Height: scalePixels(railItemHeight, dpi)}
+}
+
+func (n *navRail) itemAt(y int) int {
+	dpi, width := n.control.DPI(), n.control.ClientBoundsPixels().Width
+	for i := range n.titles {
+		r := n.itemRect(i, width, dpi)
+		if y >= r.Y && y < r.Y+r.Height {
+			return i
+		}
+	}
+	return -1
+}
+
+func (n *navRail) paint(canvas *walk.Canvas, _ walk.Rectangle) error {
+	bounds, dpi := n.control.ClientBoundsPixels(), canvas.DPI()
+	fillRect(canvas, bounds, base200)
+	fillRect(canvas, walk.Rectangle{X: bounds.Width - 1, Y: 0, Width: 1, Height: bounds.Height}, base300)
+	pad := scalePixels(20, dpi)
+	drawText(canvas, "FolderSync", n.title, contentInk,
+		walk.Rectangle{X: pad, Y: scalePixels(20, dpi), Width: bounds.Width - 2*pad, Height: scalePixels(32, dpi)}, walk.TextVCenter)
+	for i, title := range n.titles {
+		item := n.itemRect(i, bounds.Width, dpi)
+		font, ink := n.body, contentInk
+		if i == n.current {
+			selected := base100
+			if highContrast {
+				selected = selectedTint
+			}
+			fillRect(canvas, item, selected)
+			fillRect(canvas, walk.Rectangle{X: item.X, Y: item.Y, Width: scalePixels(3, dpi), Height: item.Height}, primaryInk)
+			font = n.strong
+			if highContrast {
+				ink = selectedInk
+			}
+			if n.control.Focused() && n.focusCuesShown() {
+				paintFocusOutline(canvas, item, dpi)
+			}
+		}
+		drawText(canvas, title, font, ink, walk.Rectangle{X: item.X + pad, Y: item.Y, Width: item.Width - 2*pad, Height: item.Height}, walk.TextVCenter)
+	}
+	return nil
+}
+
+// paintFocusOutline draws a 1 px primary frame just inside rect.
+func paintFocusOutline(canvas *walk.Canvas, rect walk.Rectangle, dpi int) {
+	inset, line := scalePixels(2, dpi), max(1, scalePixels(1, dpi))
+	r := walk.Rectangle{X: rect.X + inset, Y: rect.Y + inset, Width: rect.Width - 2*inset, Height: rect.Height - 2*inset}
+	for _, edge := range []walk.Rectangle{
+		{X: r.X, Y: r.Y, Width: r.Width, Height: line},
+		{X: r.X, Y: r.Y + r.Height - line, Width: r.Width, Height: line},
+		{X: r.X, Y: r.Y, Width: line, Height: r.Height},
+		{X: r.X + r.Width - line, Y: r.Y, Width: line, Height: r.Height},
+	} {
+		fillRect(canvas, edge, primaryInk)
+	}
+}
+
+// focusCuesShown follows Windows: focus rectangles appear once the person
+// uses the keyboard, not after a mouse click.
+func (n *navRail) focusCuesShown() bool {
+	return win.SendMessage(n.control.Handle(), win.WM_QUERYUISTATE, 0, 0)&win.UISF_HIDEFOCUS == 0
+}

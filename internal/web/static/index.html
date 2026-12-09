@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FolderSync</title>
+<link rel="icon" href="favicon.ico" type="image/x-icon">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo"></span><h1>FolderSync</h1><span id="machine" class="muted"></span></div>
+  <div id="conn" class="pill">connecting</div>
+</header>
+<main>
+  <div id="offline" class="banner error" hidden>The engine does not answer. The page reconnects when it runs again.</div>
+
+  <section>
+    <div class="head"><h2>Folder pairs</h2><div class="actions"><button id="syncAll" class="primary">Sync all</button><button id="addPair">Add folder pair</button></div></div>
+    <div id="pairs"></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Server connection</h2><span id="srvState" class="muted"></span></div>
+    <div id="certWarn" class="banner warn" hidden></div>
+    <div class="card">
+      <div class="grid">
+        <label>Connection<select id="srvProfile"><option value="">Default WebDAV</option></select></label>
+        <label>Name<input id="srvName" placeholder="Connection name"></label>
+        <label>WebDAV address<input id="srvUrl" placeholder="https://nas.example.com:5006" autocomplete="off" spellcheck="false"></label>
+        <label>User name<input id="srvUser" autocomplete="off" spellcheck="false"></label>
+        <label>Password<input id="srvPass" type="password" autocomplete="new-password"></label>
+      </div>
+      <div id="pinRow" class="note" hidden><strong>Approved certificate</strong> <button id="pinClear" class="link">remove approval</button>
+        <div id="pinInfo"></div><code id="pinVal"></code></div>
+      <div id="srvSteps" class="steps" hidden></div>
+      <div id="certBox" class="banner warn" hidden></div>
+      <div id="srvMsg" class="msg"></div>
+      <div class="actions"><button id="srvTest">Test connection</button><button id="srvSave" class="primary">Save</button></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>SFTP connection</h2></div>
+    <div class="card">
+      <div class="grid">
+        <label>Connection<select id="sftpProfile"><option value="">Default SFTP</option></select></label>
+        <label>Name<input id="sftpName" placeholder="Connection name"></label>
+        <label>Host or host:port<input id="sftpAddress" placeholder="nas.example.com:22" autocomplete="off" spellcheck="false"></label>
+        <label>User name<input id="sftpUser" autocomplete="off" spellcheck="false"></label>
+        <label>Password<input id="sftpPassword" type="password" autocomplete="new-password"></label>
+        <label>Verified host fingerprint<input id="sftpFingerprint" placeholder="SHA256:… or ssh-ed25519 255 …" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p class="muted">Paste a verified OpenSSH or WinSCP fingerprint, or use Test connection to see what the server offers.</p>
+      <div id="sftpMsg" class="msg" role="status"></div>
+      <code id="sftpOffered" hidden></code>
+      <div class="actions"><button id="sftpTest">Test connection</button><button id="sftpSave" class="primary">Save connection</button></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Activity</h2>
+      <label class="check small"><input type="checkbox" id="logFilter"> Warnings and errors only</label></div>
+    <div class="card log" id="log"><div class="muted pad">No activity yet.</div></div>
+    <div class="card">
+      <h3>Full log</h3>
+      <div class="grid">
+        <label>Day<select id="logDay"></select></label>
+        <label>Folder pair<select id="logPair"></select></label>
+        <label>Lines<select id="logLevel"><option value="">All lines</option><option value="1">Warnings and errors only</option></select></label>
+      </div>
+      <div class="actions"><a id="logOpen" class="btn" target="_blank" rel="noopener">Open full log</a><a id="logDown" class="btn">Download</a></div>
+      <p class="muted">Log of today: <code id="logFile"></code><br>Earlier days: <code id="logArchive"></code>, one folder per day, for example <code>2026/Dec/2026-12-06</code>.</p>
+      <div id="logNote" class="msg err"></div>
+      <label class="inline">Keep the logs of earlier days for <input id="logKeep" type="number" min="0" max="3650" step="1"> days (0 = keep all)
+        <button id="logKeepSave" type="button">Save</button></label>
+      <div id="logMsg" class="msg"></div>
+      <p class="muted">Never synced, in either direction: <span id="ignored"></span></p>
+    </div>
+  </section>
+  <footer class="muted"><span id="ver"></span> · data folder <code id="dataDir"></code></footer>
+</main>
+
+<dialog id="pairDlg">
+  <form method="dialog" id="pairForm">
+    <h2 id="pairTitle">Folder pair</h2>
+    <label>Name<input id="pName" placeholder="Documents"></label>
+    <label>Folder on this machine
+      <div class="pick"><input id="pLocal" spellcheck="false" required><button type="button" id="pLocalBrowse">Browse</button></div></label>
+    <label>Transfer protocol<select id="pTransport"><option value="webdav">WebDAV over HTTPS</option><option value="sftp">SFTP</option></select></label>
+    <label>Connection<select id="pConnection"></select></label>
+    <label>Folder on the server
+      <div class="pick"><input id="pRemote" placeholder="/home/sync/documents" spellcheck="false" required><button type="button" id="pRemoteBrowse">Browse</button></div></label>
+    <div class="grid two">
+      <label>Direction
+        <select id="pDirection">
+          <option value="two-way">Two-way</option>
+          <option value="upload">Upload only (this machine to the server)</option>
+          <option value="download">Download only (the server to this machine)</option>
+        </select></label>
+      <label id="pModeWrap">One-way mode
+        <select id="pMode">
+          <option value="copy">Copy: never delete on the destination</option>
+          <option value="mirror">Mirror: destination matches the source</option>
+          <option id="pUploadOnce" value="upload-once" hidden disabled>Upload each file version once</option>
+        </select></label>
+      <label id="pConflictWrap">When both sides changed a file
+        <select id="pConflict">
+          <option value="keep-both">Keep both copies</option>
+          <option value="newest">Newest wins</option>
+          <option value="local">This machine wins</option>
+          <option value="remote">Server copy wins</option>
+          <option value="skip">Skip and report</option>
+        </select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="pFollow"> Follow symbolic links and junctions</label>
+    <label class="check"><input type="checkbox" id="pHard"> Keep hard links intact (write downloads in place)</label>
+    <div id="pairMsg" class="msg"></div>
+    <div class="actions end"><button type="button" id="pairCancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="moveDlg">
+  <h2 id="moveTitle">The folder location changed</h2>
+  <div id="moveWhat"></div>
+  <div class="choice"><h3>Move the content</h3><p id="moveHow"></p><p id="moveBlocked" class="msg err"></p></div>
+  <div class="choice"><h3>Re-scan</h3><p id="moveRescan"></p></div>
+  <div id="moveRunning" class="banner warn" hidden>A sync of this pair runs now. Either choice stops it first.</div>
+  <div id="moveMsg" class="msg"></div>
+  <div class="actions end"><button type="button" id="moveCancel">Cancel</button><button type="button" id="moveRescanBtn">Re-scan</button><button type="button" id="moveGo" class="primary">Move the content</button></div>
+</dialog>
+
+<dialog id="browseDlg">
+  <h2 id="browseTitle">Choose a folder</h2>
+  <div class="pick"><code id="browsePath"></code><button type="button" id="browseUp">Up</button></div>
+  <div id="browseList" class="list"></div>
+  <div id="browseNewRow" class="pick" hidden><input id="browseNewName" maxlength="255" placeholder="New folder name" spellcheck="false"><button type="button" id="browseCreate">Create</button><button type="button" id="browseNewCancel">Cancel</button></div>
+  <div id="browseMsg" class="msg"></div>
+  <div class="actions end"><button type="button" id="browseNew" hidden>New folder…</button><span style="flex:1"></span><button type="button" id="browseCancel">Cancel</button><button type="button" id="browseSelect" class="primary">Use this folder</button></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

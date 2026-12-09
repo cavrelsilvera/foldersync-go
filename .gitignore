@@ -1,0 +1,31 @@
+# Build outputs
+dist/
+build/
+bin/
+*.exe
+*.syso
+*.dll
+*.zip
+
+# Signing material and secrets
+signing.env
+signing/*.key.pem
+signing/*.pfx
+*.pfx
+*.p12
+.env
+
+# Logs
+*.log
+
+# Go test cache / coverage
+*.test
+*.out
+coverage*
+
+# Editor / OS junk
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
