@@ -93,6 +93,9 @@ func (l *ledger) styleCell(style *walk.CellStyle) {
 	fillRect(canvas, walk.Rectangle{X: bounds.X, Y: bounds.Y, Width: bounds.Width + 1, Height: bounds.Height}, background)
 	fillRect(canvas, walk.Rectangle{X: bounds.X, Y: bounds.Y + bounds.Height - 1, Width: bounds.Width + 1, Height: 1}, base300)
 	c := l.cell(style.Row(), style.Col())
+	if paintedCell != nil {
+		paintedCell(style.Row(), style.Col(), c.text)
+	}
 	left, pad := scalePixels(12, dpi), scalePixels(12, dpi)
 	if style.Col() == 0 {
 		left = scalePixels(16, dpi)
@@ -208,3 +211,6 @@ func (l *ledger) fit(rows, rowHeight int) {
 
 // tableFloor is the height of a header and six rows at 96 DPI.
 func tableFloor(rowHeight int) int { return headerHeight + 6*rowHeight + 2 }
+
+// paintedCell lets tests see what each cell last drew.
+var paintedCell func(row, col int, text string)

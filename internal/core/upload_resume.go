@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"foldersync/internal/config"
+	"foldersync/internal/remote"
 	"foldersync/internal/sshfs"
 )
 
@@ -14,7 +15,12 @@ type runOptions struct {
 }
 
 // ResetUploadResume lets uploads to an SFTP connection resume partial files again.
-func (a *App) ResetUploadResume(id string) error { return a.setNoUploadResume(id, false) }
+func (a *App) ResetUploadResume(id string) error {
+	a.mu.Lock()
+	delete(a.probed, id)
+	a.mu.Unlock()
+	return a.setNoUploadResume(id, false)
+}
 
 func (a *App) setNoUploadResume(id string, on bool) error {
 	return a.cfg.Update(func(cfg *config.Config) error {
@@ -130,4 +136,35 @@ func (a *App) noteResumeProbe(id string, server config.SFTPServer, probe sshfs.R
 		text += " Could not save this setting: " + err.Error()
 	}
 	return state, text
+}
+
+// probeUploadResume checks once per connection and app run whether the
+// server reopens partial files, so that no upload sends data into a partial
+// the server will not let it continue.
+func (a *App) probeUploadResume(c remote.Client, pair config.Pair, opts *runOptions) {
+	prober, ok := c.(interface {
+		ProbeUploadResumeIn(string) sshfs.ResumeProbe
+	})
+	if !ok || opts.noUploadResume || pair.Direction == config.DirDownload {
+		return
+	}
+	a.mu.Lock()
+	done := a.probed[pair.ConnectionID]
+	if a.probed == nil {
+		a.probed = map[string]bool{}
+	}
+	a.probed[pair.ConnectionID] = true
+	a.mu.Unlock()
+	if done {
+		return
+	}
+	probe := prober.ProbeUploadResumeIn(pair.Remote)
+	if !probe.Checked || probe.Allowed {
+		return
+	}
+	opts.noUploadResume = true
+	a.Log(pair.Name, "info", fmt.Sprintf("this SFTP server does not allow resuming uploads (%s); uploads to it start from the beginning. Reset this under Connections", probe.Reason))
+	if opts.uploadResumeRefused != nil {
+		opts.uploadResumeRefused()
+	}
 }

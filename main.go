@@ -47,7 +47,7 @@ type runOptions struct {
 func run(dir string, options runOptions) error {
 	app, err := core.Open(dir, 500*time.Millisecond)
 	if errors.Is(err, core.ErrBusy) {
-		if options.startInTray {
+		if options.startInTray || showRunning(dir) {
 			return nil
 		}
 		return errors.New(alreadyRunning)

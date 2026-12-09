@@ -31,6 +31,8 @@ type transferPage struct {
 	detailValues   [6]*walk.Label // From, To, Pair, Elapsed, Resumed from, Error
 	detailLabels   [6]*walk.Label
 	copyPath       *walk.PushButton
+	clear          *walk.PushButton
+	cleared        map[uint64]bool // finished files removed from the list
 	model          transferModel
 	ledger         *ledger
 	views          []core.TransferView
@@ -115,6 +117,8 @@ func (p *transferPage) page() ui.TabPage {
 				ui.Label{AssignTo: &p.caption, NoPrefix: true, TextColor: mutedText},
 			}},
 			ui.HSpacer{},
+			ui.PushButton{AssignTo: &p.clear, Text: "Clear completed", Enabled: false, OnClicked: p.clearFinished,
+				ToolTipText: "Remove finished and failed files from this list. The activity log keeps them."},
 			ui.ComboBox{AssignTo: &p.mode, Model: []string{"Live transfers", "Recent results"}, CurrentIndex: 0,
 				MinSize: ui.Size{Width: 150}, OnCurrentIndexChanged: func() {
 					if p.owner.ready {
@@ -245,11 +249,11 @@ func (p *transferPage) render(now time.Time, rates map[uint64]int64) {
 	rows := live
 	switch {
 	case recentOnly:
-		rows = recentTransferRows(p.views, now)
+		rows = p.finishedRows(now)
 		heading, caption = "Recent results", countFiles(len(rows))+" finished in this session"
 	case uploads+downloads > 0:
 		heading, caption = transferHeading(uploads, downloads), overviewStats(p.views, p.rates)
-		rows = append(live, recentTransferRows(p.views, now)...) // finished files below
+		rows = append(live, p.finishedRows(now)...) // finished files below
 	default:
 		for _, pair := range p.owner.pairs {
 			if pair.Status.Running {
@@ -260,7 +264,7 @@ func (p *transferPage) render(now time.Time, rates map[uint64]int64) {
 				heading = "A sync is queued"
 			}
 		}
-		rows = recentTransferRows(p.views, now)
+		rows = p.finishedRows(now)
 		if len(rows) > 0 && caption == "" {
 			caption = "Showing recent results"
 		}
@@ -274,6 +278,7 @@ func (p *transferPage) render(now time.Time, rates map[uint64]int64) {
 	p.summary.SetText(heading)
 	p.caption.SetText(caption)
 	p.updateOverview(uploads, downloads, recentOnly)
+	p.clear.SetEnabled(slices.ContainsFunc(rows, func(row transferRow) bool { return !row.inFlight }))
 	p.updateRows(arrangeTransfers(p.model.rows, rows, p.sort, p.resort), selected)
 	p.resort = false
 	p.updateSelection()
@@ -513,6 +518,8 @@ func (p *transferPage) updateRows(rows []transferRow, selected transferRowKey) {
 	}
 	top := p.topRow()
 	p.model.PublishRowsReset()
+	// walk resets with LVSICF_NOINVALIDATEALL: repaint rows that moved.
+	p.table.Invalidate()
 	index := slices.IndexFunc(rows, func(row transferRow) bool { return row.key == selected })
 	if index < 0 && len(rows) > 0 {
 		index = 0
@@ -670,4 +677,22 @@ func (p *transferPage) listHandle() win.HWND {
 		}
 	}
 	return list
+}
+
+// finishedRows lists the finished files that were not cleared.
+func (p *transferPage) finishedRows(now time.Time) []transferRow {
+	rows := recentTransferRows(p.views, now)
+	return slices.DeleteFunc(rows, func(row transferRow) bool { return p.cleared[row.key.id] })
+}
+
+// clearFinished removes the finished and failed files from the list. The
+// engine's history and the activity log keep them.
+func (p *transferPage) clearFinished() {
+	p.cleared = map[uint64]bool{}
+	for _, view := range p.views {
+		if !view.Finished.IsZero() {
+			p.cleared[view.ID] = true
+		}
+	}
+	p.render(time.Now(), p.rates)
 }
