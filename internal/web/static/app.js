@@ -46,7 +46,8 @@ function pairCard(p) {
   if (p.disabled) stat = 'Inactive: this pair does not sync until you set it to Active.';
   else if (st.running) stat = 'Syncing…';
   else if (st.queued) stat = 'Queued…';
-  else if (st.lastError) { stat = st.lastError; cls = 'stat err'; }
+  else if (retrying(st)) { stat = 'Server unavailable: ' + retryText(st); cls = 'stat warn'; }
+  else if (st.lastError) { stat = st.errorText || st.lastError; cls = 'stat err'; }
   else if (st.lastEnd && !st.lastEnd.startsWith('0001')) {
     stat = 'Last checked ' + ago(st.lastEnd) + '. ' + plural(sum.files, 'file') + '. Last run: ' + sum.uploaded + ' up, ' +
       sum.downloaded + ' down, ' + (sum.deletedLocal + sum.deletedRemote) + ' deleted' +
@@ -64,11 +65,21 @@ function pairCard(p) {
         st.needsConfirm ? el('button', { class: 'danger', disabled: p.disabled || st.running || st.queued, onclick: () => act('sync', { id: p.id, allowDeletes: true }) }, 'Sync and allow deletes') : null,
         el('button', { disabled: p.disabled || st.running || st.queued, title: p.disabled ? 'Set this pair to Active to sync it' : '',
           onclick: () => act('sync', { id: p.id }) }, 'Sync now'),
+        retrying(st) && !p.disabled ? el('button', { title: 'Check the server again now instead of waiting for the next retry.',
+          onclick: () => act('retry', { id: p.id }) }, 'Retry now') : null,
         el('button', { onclick: () => toggleDisabled(p) }, p.disabled ? 'Set active' : 'Set inactive'),
         el('button', { onclick: () => act('pause', { id: p.id, paused: !p.paused }) }, p.paused ? 'Include in Sync all' : 'Skip in Sync all'),
         el('button', { onclick: () => openPair(p) }, 'Edit'),
         el('button', { class: 'danger', onclick: () => removePair(p) }, 'Remove'))),
-    el('div', { class: cls }, stat));
+    el('div', { class: cls, title: st.lastError ? 'Details: ' + st.lastError : '' }, stat));
+}
+
+// retrying: the last run found the server unavailable and FolderSync checks again later.
+function retrying(st) { return st.retryAt && !st.retryAt.startsWith('0001'); }
+function retryText(st) {
+  const wait = (new Date(st.retryAt) - Date.now()) / 1000;
+  const when = wait >= 90 ? 'retrying in ' + Math.round(wait / 60) + ' min' : wait > 1 ? 'retrying in ' + Math.round(wait) + ' s' : 'retrying now';
+  return when + ' (last tried ' + new Date(st.retryTried).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')';
 }
 
 async function act(what, body) {

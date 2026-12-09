@@ -315,7 +315,7 @@ func (p *pairEditor) prepareSave() {
 			p.updateControls()
 			p.message.SetText("")
 			if err != nil {
-				p.message.SetText(err.Error())
+				p.message.SetText(plainError(err, core.Where{Remote: pair.Remote, Local: pair.Local}))
 				return
 			}
 			choice, err := chooseLocationChange(p.dialog, preview)
@@ -342,7 +342,7 @@ func (p *pairEditor) savePair(pair config.Pair, choice string) {
 		return func() {
 			p.updateControls()
 			if err != nil {
-				p.message.SetText(err.Error())
+				p.message.SetText(plainError(err, core.Where{Remote: pair.Remote, Local: pair.Local}))
 			} else {
 				p.dialog.Accept()
 			}
@@ -569,7 +569,7 @@ func (b *remoteBrowser) load(address string) {
 			reveal := b.reveal
 			b.reveal = ""
 			if err != nil {
-				message := err.Error()
+				message := plainError(err, core.Where{Remote: folder})
 				if folder == "/" {
 					message += "\r\nYou can also try entering the path of a shared folder you already know."
 				}
@@ -658,7 +658,11 @@ func sentence(err error) string {
 	if text == "" {
 		return text
 	}
-	return strings.ToUpper(text[:1]) + text[1:] + "."
+	text = strings.ToUpper(text[:1]) + text[1:]
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return text
 }
 
 func (b *remoteBrowser) updateControls() {
@@ -713,4 +717,14 @@ func statusIndex(inactive bool) int {
 		return 1
 	}
 	return 0
+}
+
+// plainError shows an error in plain words. Errors FolderSync does not
+// recognize are its own messages, shown as a sentence.
+func plainError(err error, w core.Where) string {
+	f := core.Describe(err, w)
+	if f.Generic {
+		return sentence(err)
+	}
+	return f.Text() + "\r\nDetails: " + f.Detail
 }

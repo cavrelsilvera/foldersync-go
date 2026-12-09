@@ -41,7 +41,8 @@ type App struct {
 	runCancel          context.CancelFunc // stops that run
 	syncPaused         bool
 	pauseInterrupted   bool
-	offlineConnections map[string]bool // accessed by the sync worker
+	offlineConnections map[string]bool        // accessed by the sync worker
+	retry              map[string]*retryState // pairs waiting for the server to come back
 
 	pairEditMu sync.Mutex
 	transfers  transferMonitor
@@ -62,14 +63,20 @@ type App struct {
 }
 
 type PairStatus struct {
-	Running      bool      `json:"running"`
-	Automatic    bool      `json:"automatic,omitempty"` // current or last sync
-	LastStart    time.Time `json:"lastStart"`
-	LastEnd      time.Time `json:"lastEnd"`
-	LastError    string    `json:"lastError"`
-	NeedsConfirm bool      `json:"needsConfirm"` // stopped by the delete safety check
-	Summary      Summary   `json:"summary"`
-	Queued       bool      `json:"queued"`
+	Running   bool      `json:"running"`
+	Automatic bool      `json:"automatic,omitempty"` // current or last sync
+	LastStart time.Time `json:"lastStart"`
+	LastEnd   time.Time `json:"lastEnd"`
+	LastError string    `json:"lastError"`
+	// ErrorText is LastError in plain words, with what the user can do.
+	ErrorText    string  `json:"errorText,omitempty"`
+	NeedsConfirm bool    `json:"needsConfirm"` // stopped by the delete safety check
+	Summary      Summary `json:"summary"`
+	Queued       bool    `json:"queued"`
+	// RetryAt: the last run found the server unavailable; FolderSync checks
+	// again at this time. RetryTried is when it last tried.
+	RetryAt    time.Time `json:"retryAt"`
+	RetryTried time.Time `json:"retryTried"`
 }
 
 type LogEntry struct {
@@ -99,7 +106,7 @@ func Open(dir string, wait time.Duration) (*App, error) {
 		}
 		return nil, err
 	}
-	a := &App{Dir: dir, cfg: cfg, db: db, status: map[string]*PairStatus{}, trigger: map[string]bool{}, changed: map[string]bool{},
+	a := &App{Dir: dir, cfg: cfg, db: db, status: map[string]*PairStatus{}, trigger: map[string]bool{}, changed: map[string]bool{}, retry: map[string]*retryState{},
 		hold: map[string]int{}, wake: make(chan struct{}, 1)}
 	a.logMu.Lock()
 	a.openLog()
@@ -196,12 +203,15 @@ func (a *App) st(id string) *PairStatus {
 
 func (a *App) loop(ctx context.Context, interval time.Duration) {
 	defer a.wg.Done()
-	var ticks <-chan time.Time
+	// Retries of runs that found the server unavailable need the ticks even
+	// without automatic sync.
+	period := retryTick
 	if interval > 0 {
-		timer := time.NewTicker(min(interval, 5*time.Second))
-		defer timer.Stop()
-		ticks = timer.C
+		period = min(interval, retryTick)
 	}
+	timer := time.NewTicker(period)
+	defer timer.Stop()
+	ticks := timer.C
 	for {
 		for ctx.Err() == nil && a.runNext(ctx, interval) {
 		}
@@ -222,8 +232,8 @@ func (a *App) pickAutomatic(pairs []config.Pair, now time.Time, interval time.Du
 	var oldest time.Time
 	for i := range pairs {
 		p := &pairs[i]
-		if !p.AutoSync || p.Disabled || a.hold[p.ID] != 0 {
-			continue
+		if !p.AutoSync || p.Disabled || a.hold[p.ID] != 0 || a.retry[p.ID] != nil {
+			continue // a pending retry decides when the pair runs again
 		}
 		st := a.st(p.ID)
 		due := !st.LastEnd.After(now.Add(-p.CheckInterval(interval))) || a.changed[p.ID]
@@ -259,6 +269,25 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 		}
 	}
 	started := time.Now()
+	if pick == nil {
+		if p, r := a.dueRetry(cfg, started); p != nil {
+			if !r.ready {
+				a.mu.Unlock()
+				ok := a.probeServer(ctx, cfg, *p)
+				a.mu.Lock()
+				if a.retry[p.ID] == r && ctx.Err() == nil {
+					if ok {
+						r.ready = true
+					} else {
+						a.scheduleRetry(r, a.st(p.ID), time.Now())
+					}
+				}
+				a.mu.Unlock()
+				return ctx.Err() == nil
+			}
+			pick, mode = p, r.mode
+		}
+	}
 	if pick == nil && interval > 0 {
 		pick = a.pickAutomatic(cfg.Pairs, started, interval)
 		mode = automaticSync
@@ -291,7 +320,7 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 	defer a.mu.Unlock()
 	a.runningID, a.runCancel = "", nil
 	s.Running, s.LastEnd, s.Summary = false, time.Now(), sum
-	s.LastError, s.NeedsConfirm = "", false
+	s.LastError, s.ErrorText, s.NeedsConfirm = "", "", false
 	if a.pauseInterrupted {
 		a.pauseInterrupted = false
 		if stopped && a.hold[pick.ID] == 0 {
@@ -304,8 +333,12 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 	}
 	if err != nil && !stopped {
 		s.LastError = err.Error()
+		s.ErrorText = Describe(err, a.where(cfg, *pick)).Text()
 		var md *MassDeleteError
 		s.NeedsConfirm = errors.As(err, &md)
+	}
+	if !stopped {
+		a.noteRunForRetry(*pick, mode, err, s, s.LastEnd)
 	}
 	return true
 }
@@ -402,7 +435,7 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	if err != nil {
 		if ctx.Err() == nil {
 			a.noteConnectionResult(cfg, pair, Summary{}, err)
-			a.Log(pair.Name, "error", err.Error())
+			a.logError(cfg, pair, err)
 		}
 		return Summary{}, err
 	}
@@ -413,7 +446,7 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	}
 	a.noteConnectionResult(cfg, pair, sum, err)
 	if err != nil {
-		a.Log(pair.Name, "error", err.Error())
+		a.logError(cfg, pair, err)
 		return sum, err
 	}
 	runLabel := "sync"
@@ -805,6 +838,7 @@ func (a *App) DeletePair(id string) error {
 	a.mu.Lock()
 	delete(a.status, id)
 	delete(a.trigger, id)
+	a.clearRetry(id)
 	delete(a.changed, id)
 	a.mu.Unlock()
 	return a.db.DropPair(id)
@@ -900,6 +934,9 @@ func (a *App) SetSyncPaused(paused bool) {
 			a.runCancel()
 		}
 		a.Log("", "info", "all syncing paused")
+		for id := range a.retry {
+			a.clearRetry(id)
+		}
 	} else {
 		a.Log("", "info", "syncing resumed")
 		a.wakeWorker()
