@@ -317,8 +317,8 @@ func diagnosisText(result dav.Diagnosis) string {
 	}
 	if c := result.Cert; c != nil {
 		fmt.Fprintf(&text, "\r\nCertificate\r\nIssued to   %s\r\nIssued by   %s\r\nHosts       %s\r\nValid from  %s\r\nValid until %s\r\nSHA-256     %s\r\n",
-			c.Subject, c.Issuer, strings.Join(c.Names, ", "), c.NotBefore.Local().Format("2 Jan 2006 15:04"),
-			c.NotAfter.Local().Format("2 Jan 2006 15:04"), c.Fingerprint)
+			c.Subject, c.Issuer, strings.Join(c.Names, ", "), c.NotBefore.Local().Format(core.DateClockLayout),
+			c.NotAfter.Local().Format(core.DateClockLayout), c.Fingerprint)
 		for _, problem := range c.Problems {
 			fmt.Fprintf(&text, "%s\r\n", problem.Text)
 		}

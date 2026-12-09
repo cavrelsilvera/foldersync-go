@@ -149,7 +149,7 @@ func diag(dir, rawURL string) {
 	}
 	if c := d.Cert; c != nil {
 		fmt.Printf("\nCertificate\n  Issued to:   %s\n  Issued by:   %s\n  Host names:  %s\n  Valid from:  %s\n  Valid until: %s\n  SHA-256:     %s\n",
-			c.Subject, c.Issuer, strings.Join(c.Names, ", "), c.NotBefore.Local().Format("2 Jan 2006 15:04"), c.NotAfter.Local().Format("2 Jan 2006 15:04"), c.Fingerprint)
+			c.Subject, c.Issuer, strings.Join(c.Names, ", "), c.NotBefore.Local().Format(core.DateClockLayout), c.NotAfter.Local().Format(core.DateClockLayout), c.Fingerprint)
 		for i, x := range c.Chain {
 			state := ""
 			if x.Expired {

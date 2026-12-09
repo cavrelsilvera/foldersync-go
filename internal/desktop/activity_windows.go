@@ -11,6 +11,8 @@ import (
 
 	"github.com/lxn/walk"
 	ui "github.com/lxn/walk/declarative"
+
+	"foldersync/internal/core"
 )
 
 type activityPage struct {
@@ -71,7 +73,7 @@ func (p *activityPage) page() ui.TabPage {
 			AssignTo: &p.table, Model: &p.model, ColumnsSizable: true, StyleCell: p.ledger.styleCell,
 			CustomHeaderHeight: systemHeaderHeight(), StretchFactor: 10, MinSize: ui.Size{Height: tableFloor(activityRowHeight)},
 			LastColumnStretched: true, OnCurrentIndexChanged: p.showEntry,
-			Columns: []ui.TableViewColumn{{Title: "Time", Width: 100}, {Title: "Level", Width: 94},
+			Columns: []ui.TableViewColumn{{Title: "Time", Width: 116}, {Title: "Level", Width: 94},
 				{Title: "Pair", Width: 175}, {Title: "Event", Width: 620}},
 		},
 		ui.Label{AssignTo: &p.message, NoPrefix: true, TextColor: mutedText},
@@ -340,7 +342,8 @@ func parseActivityEntry(line string) (activityEntry, bool) {
 	if len(line) < 29 || line[26] != '[' {
 		return activityEntry{}, false
 	}
-	if _, err := time.Parse("2006-01-02 15:04:05", line[:19]); err != nil {
+	logged, err := time.ParseInLocation("2006-01-02 15:04:05", line[:19], time.Local)
+	if err != nil {
 		return activityEntry{}, false
 	}
 	pair, message, ok := strings.Cut(line[27:], "] ")
@@ -360,7 +363,8 @@ func parseActivityEntry(line string) (activityEntry, bool) {
 	case "error":
 		level = "Error"
 	}
-	return activityEntry{clock: line[11:19], level: level, pair: pair, message: message, raw: line}, ok
+	return activityEntry{clock: logged.Format(core.ClockLayout), level: level, pair: pair, message: message,
+		raw: logged.Format("2006-01-02 "+core.ClockLayout) + line[19:]}, ok
 }
 
 // cell describes one Activity cell for the ledger: muted time, and the level

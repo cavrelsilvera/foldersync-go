@@ -462,7 +462,7 @@ func pairDetail(p core.PairView) string {
 			label = "Last automatic run"
 		}
 		state = fmt.Sprintf("%s %s: %d uploaded, %d downloaded, %d moved to trash, %d conflicts, %d warnings",
-			label, p.Status.LastEnd.Local().Format("2 Jan 15:04"), sum.Uploaded, sum.Downloaded,
+			label, p.Status.LastEnd.Local().Format(core.DayClockLayout), sum.Uploaded, sum.Downloaded,
 			sum.DeletedLocal+sum.DeletedRemote, sum.Conflicts, sum.Warnings)
 	}
 	inclusion := "Included in Sync all"
@@ -610,7 +610,7 @@ func (d *desktop) tick() {
 const unavailableState = "Server unavailable"
 
 // retryText says when FolderSync checks the server again, such as
-// "retrying in 2 min (last tried 12:41)".
+// "retrying in 2 min (last tried 12:41 PM)".
 func retryText(s core.PairStatus, now time.Time) string {
 	wait := s.RetryAt.Sub(now)
 	when := "retrying now"
@@ -620,7 +620,7 @@ func retryText(s core.PairStatus, now time.Time) string {
 	case wait > time.Second:
 		when = fmt.Sprintf("retrying in %d s", int(wait.Round(time.Second)/time.Second))
 	}
-	return fmt.Sprintf("%s (last tried %s)", when, s.RetryTried.Local().Format("15:04"))
+	return fmt.Sprintf("%s (last tried %s)", when, s.RetryTried.Local().Format(core.ShortClockLayout))
 }
 
 func (d *desktop) retrySelected() {

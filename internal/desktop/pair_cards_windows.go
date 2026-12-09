@@ -535,7 +535,7 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 	case !st.LastEnd.IsZero() && !st.Running && !st.Queued:
 		sum := st.Summary
 		v.summary = fmt.Sprintf("%s: %d up, %d down, %d moved to trash, %d conflicts, %d warnings.",
-			st.LastEnd.Local().Format("2 Jan 15:04"), sum.Uploaded, sum.Downloaded,
+			st.LastEnd.Local().Format(core.DayClockLayout), sum.Uploaded, sum.Downloaded,
 			sum.DeletedLocal+sum.DeletedRemote, sum.Conflicts, sum.Warnings)
 		if sum.DeletesDeferred {
 			v.summary += " Deletions are waiting for a manual sync."
