@@ -19,6 +19,9 @@ type desktopTray struct {
 	look            trayLook
 	ring            *walk.Icon // the sync ring for look
 	light           bool       // the taskbar theme, read at start and on change
+	// restoring wraps a return from the notification area, so the desktop
+	// does not take walk's interim resize for the user's.
+	restoring func(show func())
 }
 
 func installTray(window *walk.MainWindow, icon *walk.Icon) (*desktopTray, error) {
@@ -96,13 +99,11 @@ func (t *desktopTray) hide() bool {
 
 func (t *desktopTray) restore() {
 	if t.hidden {
-		show := int32(win.SW_RESTORE)
-		if t.reopenMaximized {
-			show = win.SW_MAXIMIZE
-			t.reopenMaximized = false
+		if t.restoring != nil {
+			t.restoring(t.show)
+		} else {
+			t.show()
 		}
-		win.ShowWindow(t.window.Handle(), show)
-		t.window.SetVisible(true)
 		t.hidden = false
 		t.setVisible(false)
 	}
@@ -183,4 +184,25 @@ func watchSettings(window *walk.MainWindow, changed func(msg uint32, area string
 		return result
 	})
 	previous = win.SetWindowLongPtr(hwnd, win.GWLP_WNDPROC, proc)
+}
+
+// show brings the hidden window back at the size and place it had.
+func (t *desktopTray) show() {
+	h := t.window.Handle()
+	var placement win.WINDOWPLACEMENT
+	placement.Length = uint32(unsafe.Sizeof(placement))
+	saved := win.GetWindowPlacement(h, &placement)
+	show := int32(win.SW_RESTORE)
+	if t.reopenMaximized {
+		show = win.SW_MAXIMIZE
+		t.reopenMaximized = false
+	}
+	win.ShowWindow(h, show)
+	t.window.SetVisible(true)
+	// walk lays out a window shown again with its minimized size and grows
+	// it only to the layout minimum: put the normal bounds back.
+	if saved && !win.IsZoomed(h) {
+		placement.ShowCmd = win.SW_SHOWNORMAL
+		win.SetWindowPlacement(h, &placement)
+	}
 }

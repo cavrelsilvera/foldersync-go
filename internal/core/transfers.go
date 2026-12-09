@@ -21,6 +21,7 @@ type TransferView struct {
 	Started, Finished        time.Time
 	Error                    string
 	Stopped                  bool
+	Queued                   bool // waits for a free transfer slot
 }
 
 const recentTransfers = 60
@@ -30,6 +31,8 @@ type transferMonitor struct {
 	next   uint64
 	active map[uint64]*transferProgress
 	recent []TransferView
+	queued map[string]TransferView // files that joined a running sync
+	runs   map[string]*runTotals
 }
 
 type transferProgress struct {
@@ -54,6 +57,7 @@ func (m *transferMonitor) start(view TransferView) (*transferProgress, error) {
 			return nil, errAlreadyTransferring
 		}
 	}
+	delete(m.queued, queueKey(view))
 	if m.active == nil {
 		m.active = make(map[uint64]*transferProgress)
 	}
@@ -98,6 +102,9 @@ func (p *transferProgress) finish(err error, stopped bool) {
 	if err != nil {
 		view.Error = err.Error()
 	} else {
+		if t := m.runs[p.view.PairID]; t != nil {
+			t.done += p.view.Size
+		}
 		view.Bytes = view.Size
 	}
 	if len(m.recent) == recentTransfers {
@@ -110,9 +117,12 @@ func (p *transferProgress) finish(err error, stopped bool) {
 func (m *transferMonitor) snapshot() []TransferView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	views := make([]TransferView, 0, len(m.active)+len(m.recent))
+	views := make([]TransferView, 0, len(m.active)+len(m.queued)+len(m.recent))
 	for _, p := range m.active {
 		views = append(views, p.snapshot())
+	}
+	for _, v := range m.queued {
+		views = append(views, v)
 	}
 	// Files that start together keep one order: the map has none.
 	slices.SortFunc(views, func(a, b TransferView) int {

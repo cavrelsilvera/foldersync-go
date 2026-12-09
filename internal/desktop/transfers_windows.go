@@ -448,6 +448,9 @@ func fileTransferRow(view core.TransferView, speed int64, measured bool, now tim
 	if inFlight {
 		status = transferPercent(progress)
 	}
+	if view.Queued {
+		status, size = "Queued", transferSize(view.Size)
+	}
 	row := transferRow{
 		key:   transferRowKey{id: view.ID},
 		cells: [6]string{path.Base(view.File), direction, size, transferSpeed(speed, measured), eta, status},

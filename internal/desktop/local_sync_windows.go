@@ -21,6 +21,7 @@ const (
 type pairSyncState struct {
 	eligible           bool // automatic sync on, not paused, no delete review
 	busy               bool // running or queued
+	running            bool
 	lastStart, lastEnd time.Time
 	transferred        int // files moved or deleted by the last run
 	waiting            int // files the last run left because they were still being written
@@ -44,6 +45,8 @@ type localChangeTrigger struct {
 	requested    time.Time // when the trigger last started a run
 	followUp     bool      // that run was a follow-up
 	retries      int       // consecutive retries for files still being written
+	joinPending  bool      // changes during a run not yet handed to it
+	joinLast     time.Time // the latest of those changes
 }
 
 func (t *localChangeTrigger) due(now time.Time, events uint64, lastEvent time.Time, s pairSyncState) bool {
@@ -54,6 +57,9 @@ func (t *localChangeTrigger) due(now time.Time, events uint64, lastEvent time.Ti
 		case s.busy || (!s.lastEnd.IsZero() && !lastEvent.Before(s.lastStart) &&
 			lastEvent.Before(s.lastEnd.Add(syncEchoGrace))):
 			t.runEvents = true
+			if s.running {
+				t.joinPending, t.joinLast = true, lastEvent
+			}
 		default:
 			t.pending, t.last = true, lastEvent
 		}
@@ -110,6 +116,7 @@ func localSyncState(pair core.PairView, appPaused bool) pairSyncState {
 	return pairSyncState{
 		eligible:    pair.AutoSync && !appPaused && !st.NeedsConfirm,
 		busy:        st.Running || st.Queued,
+		running:     st.Running,
 		lastStart:   st.LastStart,
 		lastEnd:     st.LastEnd,
 		transferred: sum.Uploaded + sum.Downloaded + sum.DeletedLocal + sum.DeletedRemote,
@@ -139,7 +146,8 @@ func (d *desktop) syncLocalChanges(paused bool) {
 		if nanos := watch.lastEvent.Load(); nanos != 0 {
 			last = time.Unix(0, nanos)
 		}
-		if trigger.due(now, watch.events.Load(), last, localSyncState(pair, paused)) {
+		state := localSyncState(pair, paused)
+		if trigger.due(now, watch.events.Load(), last, state) {
 			watch.changed.Store(false)
 			reason := "local changes detected; starting automatic sync"
 			if trigger.followUp {
@@ -148,5 +156,18 @@ func (d *desktop) syncLocalChanges(paused bool) {
 			d.app.Log(pair.Name, "info", reason)
 			d.app.SyncLocalChanges(pair.ID)
 		}
+		if trigger.joinDue(now, state) {
+			d.app.JoinLocalChanges(pair.ID)
+		}
 	}
+}
+
+// joinDue reports changes made during a run that have been quiet long
+// enough to hand to that run. The follow-up run still checks after it.
+func (t *localChangeTrigger) joinDue(now time.Time, s pairSyncState) bool {
+	if !t.joinPending || !s.eligible || !s.running || now.Sub(t.joinLast) < localQuietPeriod {
+		return false
+	}
+	t.joinPending = false
+	return true
 }

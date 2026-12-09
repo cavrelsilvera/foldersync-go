@@ -426,7 +426,7 @@ func (card *pairCard) paint(canvas *walk.Canvas, c *pairCards) {
 	}
 	card.localChip = chip(0, localWidth, v.local)
 	canvas.DrawTextPixels(v.arrow, f.name, arrowInk, walk.Rectangle{X: localWidth, Y: y, Width: arrowWidth, Height: h}, flags|walk.TextCenter)
-	chip(localWidth+arrowWidth, remoteWidth, v.remote)
+	chip(localWidth+arrowWidth, remoteWidth, fitServerPath(v.remote, remoteWidth-2*pad, func(s string) int { return measure(s, f.mono) }))
 	// Line 3: state in its color, then the last run in muted text.
 	y, h = px(58), px(20)
 	stateWidth := measure(v.state, f.strong)
@@ -574,4 +574,21 @@ func indexOf(list []string, value string) int {
 		}
 	}
 	return -1
+}
+
+// fitServerPath shortens a server path in the middle so it fits width.
+// Windows' path ellipsis only splits at backslashes, so a server path was
+// cut off at the end instead.
+func fitServerPath(text string, width int, measure func(string) int) string {
+	if measure(text) <= width {
+		return text
+	}
+	parts := strings.Split(text, "/")
+	for i := 2; i < len(parts); i++ {
+		short := parts[0] + "/…/" + strings.Join(parts[i:], "/")
+		if measure(short) <= width {
+			return short
+		}
+	}
+	return text
 }
