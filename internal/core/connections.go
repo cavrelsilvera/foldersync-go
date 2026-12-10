@@ -26,8 +26,11 @@ func defaultConnection(cfg config.Config, protocol string) config.Connection {
 }
 
 func findConnection(cfg config.Config, protocol, id string) (config.Connection, bool) {
-	if protocol != config.ProtocolWebDAV && protocol != config.ProtocolSFTP {
+	if !config.KnownProtocol(protocol) {
 		return config.Connection{}, false
+	}
+	if id == "" && protocol == config.ProtocolFTP {
+		return config.Connection{}, false // FTP has only named connections
 	}
 	if id == "" {
 		return defaultConnection(cfg, protocol), true
@@ -78,15 +81,21 @@ func (a *App) ConnectionSummaries() []ConnectionSummary {
 }
 
 func connectionAddress(profile config.Connection) string {
-	if profile.Protocol == config.ProtocolSFTP {
+	switch profile.Protocol {
+	case config.ProtocolSFTP:
 		return profile.SFTP.Address
+	case config.ProtocolFTP:
+		return profile.FTP.Address
 	}
 	return profile.WebDAV.URL
 }
 
 func connectionTarget(profile config.Connection) string {
-	if profile.Protocol == config.ProtocolSFTP {
+	switch profile.Protocol {
+	case config.ProtocolSFTP:
 		return profile.SFTP.Address + "\x00" + profile.SFTP.Username
+	case config.ProtocolFTP:
+		return profile.FTP.Address + "\x00" + profile.FTP.Username
 	}
 	return profile.WebDAV.URL + "\x00" + profile.WebDAV.Username
 }

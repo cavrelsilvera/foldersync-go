@@ -9,7 +9,11 @@ import (
 	"github.com/pkg/sftp"
 
 	"foldersync/internal/config"
+	"foldersync/internal/ftps"
 )
+
+// ftpServiceClosing is FTP reply 421: the server is closing the session.
+const ftpServiceClosing = 421
 
 func isConnectionFailure(err error) bool {
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
@@ -26,7 +30,7 @@ func isConnectionFailure(err error) bool {
 		(errors.As(err, &response) && response.Msg == "unexpected EOF") ||
 		errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, sftp.ErrSSHFxConnectionLost) ||
-		errors.Is(err, sftp.ErrSSHFxNoConnection)
+		errors.Is(err, sftp.ErrSSHFxNoConnection) || ftps.Code(err) == ftpServiceClosing
 }
 
 func (a *App) noteConnectionResult(cfg config.Config, pair config.Pair, sum Summary, err error) {

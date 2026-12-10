@@ -21,7 +21,7 @@ import (
 	"foldersync/internal/store"
 )
 
-const Version = "0.2.38"
+const Version = "0.2.39"
 
 // App is the sync engine shared by the desktop and browser interfaces.
 type App struct {
@@ -372,8 +372,11 @@ func (a *App) client(ctx context.Context, cfg config.Config, protocol, id string
 	if !ok {
 		return nil, errors.New("the selected connection is unavailable")
 	}
-	if protocol == config.ProtocolSFTP {
+	switch protocol {
+	case config.ProtocolSFTP:
 		return a.sftpClient(ctx, profile)
+	case config.ProtocolFTP:
+		return a.ftpClient(ctx, profile)
 	}
 	server := profile.WebDAV
 	if server.URL == "" {
@@ -775,7 +778,7 @@ func (a *App) SavePairWith(ctx context.Context, p config.Pair, onPathChange stri
 	changedConnection := exists && (old.Protocol() != p.Protocol() || old.ConnectionID != p.ConnectionID)
 	changed := exists && (old.Local != p.Local || old.Remote != p.Remote || changedConnection)
 	profile, found := findConnection(a.cfg.Get(), p.Protocol(), p.ConnectionID)
-	if !found || p.Protocol() == config.ProtocolSFTP && connectionAddress(profile) == "" {
+	if !found || p.Protocol() != config.ProtocolWebDAV && connectionAddress(profile) == "" {
 		return p, errors.New("set up the selected connection before saving this pair")
 	}
 	if changedConnection && onPathChange == ChangeMove {

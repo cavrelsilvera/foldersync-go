@@ -50,12 +50,15 @@ type desktop struct {
 	monitor                    folderMonitor
 	webdavChoice, sftpChoice   *walk.RadioButton
 	webdavSection, sftpSection *walk.Composite
+	ftpChoice                  *walk.RadioButton
+	ftpSection                 *walk.Composite
 	add, syncAll               *walk.PushButton
 	cards                      pairCards
 	pairs                      []core.PairView
 	model                      pairModel
 	connection                 connectionPage
 	sftp                       sftpPage
+	ftp                        ftpPage
 	activity                   activityPage
 	transfers                  transferPage
 	logKeep                    *walk.NumberEdit
@@ -133,6 +136,7 @@ func Run(app *core.App, startInTray bool) error {
 func createDesktop(app *core.App) (*desktop, error) {
 	d := &desktop{app: app}
 	d.connection.owner, d.activity.owner, d.sftp.owner, d.transfers.owner = d, d, d, d
+	d.ftp.owner = d
 	d.transfers.sort = startOrder
 	loadTheme()
 	d.tabs = &navRail{changed: d.tabChanged}
@@ -194,6 +198,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 	d.logKeep.SetValue(float64(app.LogInfo().KeepDays))
 	d.connection.selectProfile("")
 	d.sftp.selectProfile("")
+	d.ftp.selectProfile("")
 	d.refresh()
 	d.layout.maximized = d.startMaximized
 	d.noteSize()
@@ -203,7 +208,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 		d.tabs.SetCurrentIndex(connectionsTab)
 	}
 	d.window.Closing().Attach(func(canceled *bool, reason walk.CloseReason) {
-		if d.connection.job.active || d.sftp.job.active || d.activity.job.active {
+		if d.connection.job.active || d.sftp.job.active || d.ftp.job.active || d.activity.job.active {
 			*canceled = true
 			return
 		}
@@ -260,7 +265,7 @@ func (d *desktop) tabChanged() {
 // connectionsPage switches between the WebDAV and SFTP forms with two radio
 // buttons. A nested tab widget would take Ctrl+Tab from the rail.
 func (d *desktop) connectionsPage() ui.TabPage {
-	webdav, sftp := d.connection.page(), d.sftp.page()
+	webdav, sftp, ftp := d.connection.page(), d.sftp.page(), d.ftp.page()
 	show := func(sftpShown bool) func() { return func() { d.showProtocol(sftpShown) } }
 	section := ui.VBox{MarginsZero: true, Spacing: 12}
 	return ui.TabPage{Title: "Connections", Layout: ui.VBox{Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
@@ -268,10 +273,12 @@ func (d *desktop) connectionsPage() ui.TabPage {
 			ui.Label{Text: "Protocol", TextColor: mutedText},
 			ui.RadioButton{AssignTo: &d.webdavChoice, Text: "WebDAV over HTTPS", OnClicked: show(false)},
 			ui.RadioButton{AssignTo: &d.sftpChoice, Text: "SFTP", OnClicked: show(true)},
+			ui.RadioButton{AssignTo: &d.ftpChoice, Text: "FTP with TLS", OnClicked: func() { d.showSection(d.ftpSection) }},
 			ui.HSpacer{},
 		}},
 		ui.Composite{AssignTo: &d.webdavSection, Layout: section, Children: webdav.Children, StretchFactor: 1},
 		ui.Composite{AssignTo: &d.sftpSection, Layout: section, Children: sftp.Children, Visible: false, StretchFactor: 1},
+		ui.Composite{AssignTo: &d.ftpSection, Layout: section, Children: ftp.Children, Visible: false, StretchFactor: 1},
 	}}
 }
 
@@ -485,8 +492,11 @@ func pairDetail(p core.PairView) string {
 		inclusion += ", upload once"
 	}
 	protocol := "WebDAV over HTTPS"
-	if p.Protocol() == config.ProtocolSFTP {
+	switch p.Protocol() {
+	case config.ProtocolSFTP:
 		protocol = "SFTP"
+	case config.ProtocolFTP:
+		protocol = "FTP with TLS"
 	}
 	return p.Local + "\r\nRemote " + p.Remote + " via " + protocol + "\r\n" + state + "\r\n" + inclusion
 }
@@ -588,12 +598,20 @@ func (j *uiJob) start(owner walk.Form, work func() func()) {
 // window from laying out both forms at once and growing to fit them.
 func (d *desktop) showProtocol(sftp bool) {
 	if sftp {
-		d.webdavSection.SetVisible(false)
-		d.sftpSection.SetVisible(true)
+		d.showSection(d.sftpSection)
 	} else {
-		d.sftpSection.SetVisible(false)
-		d.webdavSection.SetVisible(true)
+		d.showSection(d.webdavSection)
 	}
+}
+
+// showSection shows one protocol form and hides the others first.
+func (d *desktop) showSection(shown *walk.Composite) {
+	for _, section := range []*walk.Composite{d.webdavSection, d.sftpSection, d.ftpSection} {
+		if section != shown {
+			section.SetVisible(false)
+		}
+	}
+	shown.SetVisible(true)
 }
 
 // tick runs once a second, also while the window is hidden in the

@@ -98,6 +98,8 @@ func (p *pairEditor) create() error {
 	p.transport.SetCurrentIndex(0)
 	if p.original.Protocol() == config.ProtocolSFTP || p.original.ID == "" && !p.hasConnection(config.ProtocolWebDAV) && p.hasConnection(config.ProtocolSFTP) {
 		p.transport.SetCurrentIndex(1)
+	} else if p.original.Protocol() == config.ProtocolFTP || p.original.ID == "" && !p.hasConnection(config.ProtocolWebDAV) && p.hasConnection(config.ProtocolFTP) {
+		p.transport.SetCurrentIndex(2)
 	}
 	p.loadConnections(p.original.ConnectionID)
 	p.direction.SetCurrentIndex(max(0, slices.Index(directions, p.original.Direction)))
@@ -121,7 +123,7 @@ func (p *pairEditor) foldersPage() ui.TabPage {
 		}},
 		ui.GroupBox{Title: "Remote server", Layout: ui.Grid{Columns: 3, Spacing: 8}, Children: []ui.Widget{
 			ui.Label{Text: "Protocol", Row: 0},
-			ui.ComboBox{AssignTo: &p.transport, Model: []string{"WebDAV over HTTPS", "SFTP"}, ToolTipText: "Choose the file transfer protocol supported by your server.", Row: 0, Column: 1, ColumnSpan: 2, OnCurrentIndexChanged: func() {
+			ui.ComboBox{AssignTo: &p.transport, Model: []string{"WebDAV over HTTPS", "SFTP", "FTP with TLS"}, ToolTipText: "Choose the file transfer protocol supported by your server.", Row: 0, Column: 1, ColumnSpan: 2, OnCurrentIndexChanged: func() {
 				p.loadConnections("")
 				p.updateControls()
 			}},
@@ -238,12 +240,13 @@ func (p *pairEditor) updateControls() {
 	p.checkSeconds.SetEnabled(idle && p.autoSync.Checked())
 	p.checkLabel.SetEnabled(idle && p.autoSync.Checked())
 	p.updateRuleHelp()
-	p.uploadFiles.SetEnabled(idle && p.protocol() == config.ProtocolSFTP && p.direction.CurrentIndex() != 1)
-	p.downloadFiles.SetEnabled(idle && p.protocol() == config.ProtocolSFTP && p.direction.CurrentIndex() != 0)
+	limits := p.protocol() != config.ProtocolWebDAV
+	p.uploadFiles.SetEnabled(idle && limits && p.direction.CurrentIndex() != 1)
+	p.downloadFiles.SetEnabled(idle && limits && p.direction.CurrentIndex() != 0)
 	hint := ""
 	switch {
-	case p.protocol() != config.ProtocolSFTP:
-		hint = "WebDAV transfers one file at a time. To set limits, choose SFTP under Folders."
+	case !limits:
+		hint = "WebDAV transfers one file at a time. To set limits, choose SFTP or FTP under Folders."
 	case p.direction.CurrentIndex() == 0:
 		hint = "This pair is set to Upload only. The download limit is disabled."
 	case p.direction.CurrentIndex() == 1:
@@ -281,7 +284,7 @@ func (p *pairEditor) prepareSave() {
 	pair := p.original
 	pair.Name, pair.Local, pair.Remote = strings.TrimSpace(p.name.Text()), strings.TrimSpace(p.local.Text()), strings.TrimSpace(p.remote.Text())
 	pair.Transport = p.protocol()
-	if pair.Protocol() == config.ProtocolSFTP {
+	if pair.Protocol() != config.ProtocolWebDAV {
 		pair.UploadFiles = max(1, p.uploadFiles.CurrentIndex()+1)
 		pair.DownloadFiles = max(1, p.downloadFiles.CurrentIndex()+1)
 	}
@@ -404,8 +407,11 @@ func (p *pairEditor) selectedConnection() string {
 }
 
 func (p *pairEditor) protocol() string {
-	if p.transport.CurrentIndex() == 1 {
+	switch p.transport.CurrentIndex() {
+	case 1:
 		return config.ProtocolSFTP
+	case 2:
+		return config.ProtocolFTP
 	}
 	return config.ProtocolWebDAV
 }

@@ -16,6 +16,7 @@ import (
 
 	"foldersync/internal/config"
 	"foldersync/internal/dav"
+	"foldersync/internal/ftps"
 	"foldersync/internal/sshfs"
 
 	"github.com/pkg/sftp"
@@ -217,6 +218,9 @@ func describeRemoteError(err error, remote string) Friendly {
 	if errors.Is(err, dav.ErrNotFound) {
 		return remoteNotFound(remote)
 	}
+	if f := describeFTPReply(err, remote); f.Summary != "" {
+		return f
+	}
 	var sftpStatus *sftp.StatusError
 	if errors.As(err, &sftpStatus) {
 		switch sftpStatus.FxCode() {
@@ -239,6 +243,32 @@ const (
 	freeServerSpace       = "Free up space on the server, then sync again."
 	retryAutomatically    = "FolderSync tries again automatically."
 )
+
+// describeFTPReply puts the FTP reply codes users meet into plain words.
+func describeFTPReply(err error, remote string) Friendly {
+	switch ftps.Code(err) {
+	case 0:
+		return Friendly{}
+	case 530:
+		return friendlyMessage("The FTP server rejected the sign-in.", "Check the user name and password under Connections.")
+	case 421:
+		return friendlyMessage("The FTP server closed the connection. It may be restarting, or it allows fewer simultaneous connections than FolderSync used.", retryAutomatically+" If this keeps happening, lower the simultaneous uploads and downloads of the pair.")
+	case 425, 522:
+		return friendlyMessage("The FTP server refused the encrypted data connection.",
+			"Run Test connection under Connections for details. The server may require TLS session reuse, which needs TLS 1.3 or TLS session tickets on the server, or a firewall blocks its passive ports.")
+	case 426:
+		return friendlyMessage("The FTP server stopped a transfer before it finished.", retryAutomatically)
+	case 450, 451:
+		return friendlyMessage("The FTP server couldn't complete the request right now.", retryAutomatically)
+	case 452, 552:
+		return friendlyMessage("The FTP server is out of space or over the account's quota.", freeServerSpace)
+	case 553:
+		return friendlyMessage("The FTP server doesn't accept this file name or location.", checkRemotePermission)
+	case 550:
+		return friendlyMessage(fmt.Sprintf("The FTP server refused access to %s, or it doesn't exist.", folder(remote)), checkRemotePermission)
+	}
+	return Friendly{}
+}
 
 func remoteNotFound(p string) Friendly {
 	return friendlyMessage(
@@ -417,6 +447,8 @@ func (a *App) where(cfg config.Config, pair config.Pair) Where {
 		if u, err := url.Parse(profile.WebDAV.URL); err == nil && u.Hostname() != "" {
 			w.Host = u.Hostname()
 		} else if host, _, err := net.SplitHostPort(profile.SFTP.Address); err == nil {
+			w.Host = host
+		} else if host, _, err := net.SplitHostPort(profile.FTP.Address); err == nil {
 			w.Host = host
 		}
 	}

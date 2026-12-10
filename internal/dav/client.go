@@ -582,3 +582,11 @@ func (c *Client) Delete(ctx context.Context, p string) error {
 	}
 	return &StatusError{"DELETE", p, resp.StatusCode}
 }
+
+// TLSConfig is the certificate check of o for other transports that use TLS.
+// serverName is the host name the certificate must match without a pin.
+func TLSConfig(o TLSOptions, serverName string) *tls.Config {
+	cfg := tlsConfig(o)
+	cfg.ServerName = serverName
+	return cfg
+}

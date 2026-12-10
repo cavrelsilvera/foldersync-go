@@ -271,7 +271,12 @@ func syncPairWithOptions(ctx context.Context, pair config.Pair, machine string, 
 		return Summary{}, err
 	}
 	r.filter = filter
-	if pair.Protocol() == config.ProtocolSFTP {
+	if dates, ok := c.(interface{ DateWarning() string }); ok && pair.Direction != config.DirDownload {
+		if warning := dates.DateWarning(); warning != "" {
+			log("warn", warning)
+		}
+	}
+	if pair.Protocol() == config.ProtocolSFTP || pair.Protocol() == config.ProtocolFTP {
 		r.resume, _ = c.(remote.Resumable)
 		if r.resume != nil {
 			r.resumeOwner = r.partialOwner()

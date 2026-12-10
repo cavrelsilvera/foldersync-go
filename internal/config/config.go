@@ -15,6 +15,7 @@ import (
 const (
 	ProtocolWebDAV = "webdav"
 	ProtocolSFTP   = "sftp"
+	ProtocolFTP    = "ftp" // FTP with explicit TLS (AUTH TLS); plain FTP is not offered
 
 	DirTwoWay   = "two-way"
 	DirUpload   = "upload"
@@ -72,12 +73,23 @@ type SFTPServer struct {
 	NoUploadResume bool `json:"noUploadResume,omitempty"`
 }
 
+// FTPServer is an FTP server reached with explicit TLS. Its certificate is
+// checked like a WebDAV server's: Windows trust, or one approved certificate.
+type FTPServer struct {
+	Address      string      `json:"address"` // host:port
+	Username     string      `json:"username"`
+	PinnedSHA256 string      `json:"pinnedSha256"`
+	AllowExpired bool        `json:"allowExpired"`
+	Pinned       *PinnedCert `json:"pinned,omitempty"`
+}
+
 type Connection struct {
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
 	Protocol string     `json:"protocol"`
 	WebDAV   Server     `json:"webdav,omitzero"`
 	SFTP     SFTPServer `json:"sftp,omitzero"`
+	FTP      FTPServer  `json:"ftp,omitzero"`
 }
 
 type Pair struct {
@@ -152,13 +164,18 @@ func (p Pair) Protocol() string {
 	return p.Transport
 }
 
+// KnownProtocol reports whether the engine has a transport for protocol.
+func KnownProtocol(protocol string) bool {
+	return protocol == ProtocolWebDAV || protocol == ProtocolSFTP || protocol == ProtocolFTP
+}
+
 // Normalize fills defaults and rejects values the engine does not know.
 func (p *Pair) Normalize() error {
 	p.Include, p.Ignore = cleanLines(p.Include), cleanLines(p.Ignore)
 	if _, err := NewFilter(p.Include, p.Ignore); err != nil {
 		return err
 	}
-	if p.Protocol() != ProtocolWebDAV && p.Protocol() != ProtocolSFTP {
+	if !KnownProtocol(p.Protocol()) {
 		return errors.New("unknown transfer protocol")
 	}
 	if p.UploadFiles < 0 || p.UploadFiles > MaxUploadFiles {

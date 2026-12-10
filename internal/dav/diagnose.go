@@ -243,35 +243,9 @@ func Diagnose(ctx context.Context, rawURL, user, pass string, o TLSOptions) Diag
 	d.Cert = ci
 	tc.Close()
 
-	texts := make([]string, len(ci.Problems))
-	dateText := ""
-	for i, p := range ci.Problems {
-		texts[i] = p.Text
-		if dateText == "" && (p.Code == ProblemExpired || p.Code == ProblemNotYet) {
-			dateText = p.Text
-		}
-	}
-	leafDate := ci.Has(ProblemExpired) || ci.Has(ProblemNotYet)
-	pin := normPin(o.Pin)
-	switch {
-	case pin != "" && pin != ci.Fingerprint:
-		d.NeedsApproval = true
-		step("Certificate", false, "the server presents a different certificate than the one you approved. Review the new one below")
+	if ok, approval := JudgeCertificate(ci, o, step); !ok {
+		d.NeedsApproval = approval
 		return d
-	case pin != "" && leafDate && !o.AllowExpired:
-		d.NeedsApproval = true
-		step("Certificate", false, "it is the certificate you approved, but: %s", dateText)
-		return d
-	case pin != "" && leafDate:
-		step("Certificate", true, "it is the certificate you approved. You chose to use it outside its validity dates: %s", dateText)
-	case pin != "":
-		step("Certificate", true, "it is the certificate you approved; valid until %s", day(ci.NotAfter))
-	case len(ci.Problems) > 0:
-		d.NeedsApproval = true
-		step("Certificate", false, "%s", strings.Join(texts, " "))
-		return d
-	default:
-		step("Certificate", true, "trusted; issued by %s; valid until %s", ci.Issuer, day(ci.NotAfter))
 	}
 
 	c, err := NewWith(rawURL, user, pass, o)
@@ -292,4 +266,38 @@ func Diagnose(ctx context.Context, rawURL, user, pass string, o TLSOptions) Diag
 		step("WebDAV sign-in", false, "%s", err.Error())
 	}
 	return d
+}
+
+// JudgeCertificate reports through step whether the presented certificate may
+// be used with the trust settings in o. approval is true when the only
+// obstacle is a certificate the user can approve.
+func JudgeCertificate(ci *CertInfo, o TLSOptions, step func(name string, ok bool, f string, a ...any) bool) (ok, approval bool) {
+	texts := make([]string, len(ci.Problems))
+	dateText := ""
+	for i, p := range ci.Problems {
+		texts[i] = p.Text
+		if dateText == "" && (p.Code == ProblemExpired || p.Code == ProblemNotYet) {
+			dateText = p.Text
+		}
+	}
+	leafDate := ci.Has(ProblemExpired) || ci.Has(ProblemNotYet)
+	pin := normPin(o.Pin)
+	switch {
+	case pin != "" && pin != ci.Fingerprint:
+		step("Certificate", false, "the server presents a different certificate than the one you approved. Review the new one below")
+		return false, true
+	case pin != "" && leafDate && !o.AllowExpired:
+		step("Certificate", false, "it is the certificate you approved, but: %s", dateText)
+		return false, true
+	case pin != "" && leafDate:
+		step("Certificate", true, "it is the certificate you approved. You chose to use it outside its validity dates: %s", dateText)
+	case pin != "":
+		step("Certificate", true, "it is the certificate you approved; valid until %s", day(ci.NotAfter))
+	case len(ci.Problems) > 0:
+		step("Certificate", false, "%s", strings.Join(texts, " "))
+		return false, true
+	default:
+		step("Certificate", true, "trusted; issued by %s; valid until %s", ci.Issuer, day(ci.NotAfter))
+	}
+	return true, false
 }
