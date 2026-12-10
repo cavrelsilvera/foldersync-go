@@ -89,7 +89,7 @@ func (t *folderTree) attach() {
 	t.fonts.body, _ = walk.NewFont(uiFamily, 9, 0)
 	t.fonts.strike, _ = walk.NewFont(uiFamily, 9, walk.FontStrikeOut)
 	t.fonts.small, _ = walk.NewFont(uiFamily, 8, 0)
-	t.fonts.strong, _ = walk.NewFont(uiSemibold, 9, 0)
+	t.fonts.strong, _ = walk.NewFont(uiSemibold, 9, strongStyle())
 	t.enabled = true
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	t.control.Disposing().Attach(func() { t.cancel() })

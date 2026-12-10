@@ -234,6 +234,17 @@ func (a *App) SetLogKeep(days int) error {
 	return nil
 }
 
+// SetInterfaceFont stores the typeface of the windows; "" is the default.
+func (a *App) SetInterfaceFont(name string) error {
+	if name != "" && !slices.Contains(config.InterfaceFonts, name) {
+		return fmt.Errorf("unknown interface font %q", name)
+	}
+	if name == config.DefaultInterfaceFont {
+		name = ""
+	}
+	return a.cfg.Update(func(c *config.Config) error { c.InterfaceFont = name; return nil })
+}
+
 // LogPath returns the log file of a day ("" or today = the current log).
 func (a *App) LogPath(day string) (string, error) {
 	a.logMu.Lock()

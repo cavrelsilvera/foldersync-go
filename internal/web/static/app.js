@@ -783,6 +783,16 @@ $('logKeepSave').onclick = async () => {
   try { await api('/api/logs/keep', { days: Math.max(0, Math.round(parseFloat($('logKeep').value || '0'))) }); logInfoAt = 0; msg('logMsg', 'Saved.', 'ok'); }
   catch (e) { msg('logMsg', e.message, 'err'); }
 };
+function useFont(name) { document.documentElement.style.setProperty('--ui-font', JSON.stringify(name)); }
+api('/api/appearance').then(a => {
+  fillSelect($('uiFont'), a.fonts.map(f => [f, f]));
+  $('uiFont').value = a.font;
+  useFont(a.font);
+}).catch(() => {});
+$('uiFont').onchange = async () => {
+  try { await api('/api/appearance', { font: $('uiFont').value }); useFont($('uiFont').value); msg('uiFontMsg', 'Saved.', 'ok'); }
+  catch (e) { msg('uiFontMsg', e.message, 'err'); }
+};
 $('browseCancel').onclick = () => $('browseDlg').close();
 $('browseUp').onclick = () => loadBrowse(browse.kind === 'local' ? (browse.parent || '') : (browse.parent || '/'));
 $('browseSelect').onclick = () => {

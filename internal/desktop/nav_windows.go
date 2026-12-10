@@ -69,8 +69,9 @@ func (n *navRail) attach(window *walk.MainWindow) {
 		clipChildren(page.Handle())
 	}
 	n.body, _ = walk.NewFont(uiFamily, 10, 0)
-	n.strong, _ = walk.NewFont(uiSemibold, 10, 0)
-	n.title, _ = walk.NewFont(titleFamily(), 16, 0)
+	n.strong, _ = walk.NewFont(uiSemibold, 10, strongStyle())
+	n.title, _ = walk.NewFont(titleFamily(), 16, strongStyle())
+	n.fitHeader()
 	n.control.Disposing().Attach(func() {
 		n.logo.dispose()
 	})
@@ -105,6 +106,29 @@ func (n *navRail) attach(window *walk.MainWindow) {
 	shortcut(all, walk.KeyNext, walk.ModControl, step(1))
 	shortcut(all, walk.KeyPrior, walk.ModControl, step(-1))
 	n.describe()
+}
+
+// fitHeader widens the rail when the logo and the app name need more than
+// railWidth, so the name is never cut. Run it again after a DPI change.
+func (n *navRail) fitHeader() {
+	canvas, err := n.control.CreateCanvas()
+	if err != nil {
+		return
+	}
+	defer canvas.Dispose()
+	dpi := n.control.DPI()
+	text, _, err := canvas.MeasureTextPixels("FolderSync", n.title, walk.Rectangle{Width: 4096, Height: 4096},
+		walk.TextSingleLine|walk.TextNoPrefix)
+	if err != nil {
+		return
+	}
+	need := 2*scalePixels(20, dpi) + text.Width + scalePixels(4, dpi) // side padding, border and slack
+	if n.logo.at(dpi, contentInk) != nil {
+		need += n.logo.size.Width + scalePixels(8, dpi)
+	}
+	width := max(railWidth, (need*96+dpi-1)/dpi)
+	n.control.SetMinMaxSize(walk.Size{Width: width}, walk.Size{Width: width})
+	n.control.RequestLayout()
 }
 
 func (n *navRail) CurrentIndex() int { return n.current }

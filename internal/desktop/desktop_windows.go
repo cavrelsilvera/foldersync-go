@@ -43,6 +43,9 @@ type desktop struct {
 	closeAction   string       // what the close button does; empty asks
 	editorSize    walk.Size    // pair editor size, at 96 DPI
 	closeChoice   *walk.ComboBox
+	fontChoice    *walk.ComboBox
+	font          string   // interface font in use
+	fonts         []string // interface fonts this computer has
 	userClose     bool                    // the close button, Alt+F4 or the taskbar asked to close
 	endingSession bool                    // Windows is shutting down or signing out
 	runEstimates  map[string]*runEstimate // running syncs, for their percentage and time left
@@ -141,6 +144,8 @@ func Run(app *core.App, startInTray bool) error {
 
 func createDesktop(app *core.App) (*desktop, error) {
 	d := &desktop{app: app}
+	d.font = useInterfaceFont(app.Config().InterfaceFont)
+	d.fonts = availableFonts()
 	d.connection.owner, d.activity.owner, d.sftp.owner, d.transfers.owner = d, d, d, d
 	d.ftp.owner = d
 	d.transfers.sort = startOrder
@@ -186,6 +191,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 	d.webdavChoice.SetChecked(true)
 	d.applyStyle()
 	followDPI(d.window, func() {
+		d.tabs.fitHeader()
 		d.applyStyle()
 		d.fitWidth()
 	})
@@ -241,6 +247,7 @@ func (d *desktop) settingsPage() ui.TabPage {
 			ui.HSpacer{},
 		}},
 		d.closeSettingGroup(),
+		d.fontSettingGroup(),
 		ui.GroupBox{Title: "Activity history", Layout: ui.HBox{Margins: pageMargins, Spacing: 8}, Children: []ui.Widget{
 			ui.Label{Text: "Keep archived logs for"},
 			ui.NumberEdit{AssignTo: &d.logKeep, MinValue: 0, MaxValue: 3650, MinSize: ui.Size{Width: 82}, MaxSize: ui.Size{Width: 90}},
@@ -252,6 +259,27 @@ func (d *desktop) settingsPage() ui.TabPage {
 		d.aboutGroup(),
 		ui.Label{AssignTo: &d.settingsStatus, NoPrefix: true},
 		ui.VSpacer{},
+	}}
+}
+
+// fontSettingGroup picks the interface font. Windows already built keep
+// their fonts, so the choice applies when FolderSync starts again.
+func (d *desktop) fontSettingGroup() ui.GroupBox {
+	return ui.GroupBox{Title: "Interface font", Layout: ui.HBox{Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
+		ui.ComboBox{AssignTo: &d.fontChoice, Model: d.fonts, CurrentIndex: max(0, slices.Index(d.fonts, d.font)),
+			MinSize: ui.Size{Width: 260},
+			OnCurrentIndexChanged: func() {
+				if !d.ready {
+					return
+				}
+				if err := d.app.SetInterfaceFont(d.fonts[max(0, d.fontChoice.CurrentIndex())]); err != nil {
+					d.settingsStatus.SetText(err.Error())
+					return
+				}
+				d.settingsStatus.SetText("Interface font saved. It applies the next time FolderSync starts.")
+			}},
+		ui.Label{Text: "Fonts already on this computer. Applies the next time FolderSync starts.", TextColor: mutedText},
+		ui.HSpacer{},
 	}}
 }
 

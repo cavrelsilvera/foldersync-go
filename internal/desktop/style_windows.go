@@ -59,7 +59,7 @@ func loadTheme() bool {
 // titleFamily is Segoe UI Variable Display Semibold where Windows has it.
 // GDI lists that instance under a name cut to 31 characters.
 func titleFamily() string {
-	if uiFamily != "Segoe UI" {
+	if uiFamily != "Segoe UI" && uiFamily != "Segoe UI Variable Text" {
 		return uiSemibold
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("WINDIR"), "Fonts", "SegUIVar.ttf")); err == nil {
