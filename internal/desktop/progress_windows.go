@@ -83,7 +83,7 @@ func (m *transferMeter) paint(canvas *walk.Canvas, _ walk.Rectangle) error {
 	bar := bounds
 	if m.showPercent {
 		if m.font == nil {
-			if m.font, err = walk.NewFont(uiSemibold, 10, 0); err != nil {
+			if m.font, err = walk.NewFont(uiSemibold, 10, strongStyle()); err != nil {
 				return err
 			}
 		}

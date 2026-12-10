@@ -177,7 +177,19 @@ type Config struct {
 	Pairs       []Pair       `json:"pairs"`
 	// LogKeepDays is how long archived logs stay: 0 = default (90), -1 = forever.
 	LogKeepDays int `json:"logKeepDays,omitempty"`
+	// InterfaceFont is the typeface of the windows; empty = DefaultInterfaceFont.
+	InterfaceFont string `json:"interfaceFont,omitempty"`
 }
+
+// InterfaceFonts are the typefaces offered for the interface. None is
+// bundled or installed: the first seven ship with Windows, and the others
+// are offered only where the person already has them.
+var InterfaceFonts = []string{
+	"Segoe UI", "Segoe UI Variable", "Bahnschrift", "Calibri", "Tahoma", "Verdana", "Arial",
+	"Inter", "Noto Sans", "Source Sans 3", "IBM Plex Sans", "Open Sans",
+}
+
+const DefaultInterfaceFont = "Segoe UI"
 
 // Protocol returns the stored transport, using WebDAV for older pairs.
 func (p Pair) Protocol() string {

@@ -75,9 +75,9 @@ func (c *pairCards) widgets() []ui.Widget {
 
 func (c *pairCards) attach() {
 	c.current = -1
-	c.fonts.name, _ = walk.NewFont(uiSemibold, 10, 0)
+	c.fonts.name, _ = walk.NewFont(uiSemibold, 10, strongStyle())
 	c.fonts.body, _ = walk.NewFont(uiFamily, 9, 0)
-	c.fonts.strong, _ = walk.NewFont(uiSemibold, 9, 0)
+	c.fonts.strong, _ = walk.NewFont(uiSemibold, 9, strongStyle())
 	c.fonts.caption, _ = walk.NewFont(uiFamily, 8, 0)
 	c.fonts.mono, _ = walk.NewFont("Consolas", 9, 0)
 }

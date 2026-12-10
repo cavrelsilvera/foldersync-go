@@ -36,7 +36,7 @@ func newLedger(cell func(row, col int) ledgerCell) *ledger {
 	// also used by every dialog. Never dispose these: the other controls
 	// would be left with a deleted font and fall back to the System font.
 	l.body, _ = walk.NewFont(uiFamily, 10, 0)
-	l.strong, _ = walk.NewFont(uiSemibold, 10, 0)
+	l.strong, _ = walk.NewFont(uiSemibold, 10, strongStyle())
 	l.caption, _ = walk.NewFont(uiFamily, 9, 0)
 	l.link, _ = walk.NewFont(uiFamily, 10, walk.FontUnderline)
 	return l

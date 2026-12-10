@@ -168,7 +168,7 @@ func (p *pairEditor) create() error {
 	}
 	p.fonts.caption, _ = walk.NewFont(uiFamily, 8, 0)
 	p.fonts.small, _ = walk.NewFont(uiFamily, 8, 0)
-	p.fonts.strong, _ = walk.NewFont(uiSemibold, 10, 0)
+	p.fonts.strong, _ = walk.NewFont(uiSemibold, 10, strongStyle())
 	primaryButton(p.save)
 	p.tree.attach()
 	p.loadConnections(p.original.ConnectionID, p.original.Protocol())

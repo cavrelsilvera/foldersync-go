@@ -62,6 +62,8 @@ func Start(app *core.App) (*Server, error) {
 	mux.HandleFunc("POST /api/pairs/why", s.pairWhy)
 	mux.HandleFunc("GET /api/logs", s.logInfo)
 	mux.HandleFunc("POST /api/logs/keep", s.logKeep)
+	mux.HandleFunc("GET /api/appearance", s.appearance)
+	mux.HandleFunc("POST /api/appearance", s.appearanceSave)
 	mux.HandleFunc("GET /logfile", s.logFile)
 	mux.HandleFunc("POST /api/pairs/delete", s.pairDelete)
 	mux.HandleFunc("POST /api/pairs/sync", s.pairSync)
@@ -263,6 +265,27 @@ func (s *Server) logKeep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, nil, s.app.SetLogKeep(in.Days))
+}
+
+// appearance reports the interface font and the choices. The browser falls
+// back to system-ui for a font it lacks.
+func (s *Server) appearance(w http.ResponseWriter, r *http.Request) {
+	font := s.app.Config().InterfaceFont
+	if font == "" {
+		font = config.DefaultInterfaceFont
+	}
+	reply(w, map[string]any{"font": font, "fonts": config.InterfaceFonts}, nil)
+}
+
+func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Font string `json:"font"`
+	}
+	if err := read(r, &in); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	reply(w, nil, s.app.SetInterfaceFont(in.Font))
 }
 
 // logFile shows or downloads the full log of one day as plain text.
