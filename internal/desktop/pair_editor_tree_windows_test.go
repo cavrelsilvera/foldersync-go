@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lxn/win"
+	"golang.org/x/sys/windows"
 
 	"foldersync/internal/config"
 	"foldersync/internal/core"
@@ -158,4 +159,46 @@ func TestPairEditorMoveMode(t *testing.T) {
 // itself is still hidden.
 func shown(w interface{ Handle() win.HWND }) bool {
 	return win.GetWindowLong(w.Handle(), win.GWL_STYLE)&win.WS_VISIBLE != 0
+}
+
+// Folder sizes are counted one walk at a time, and a reload drops what was
+// queued for the old tree.
+func TestPairEditorTreeCountsSizes(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	_, d, local := treeFixture(t)
+	os.WriteFile(filepath.Join(local, "Docs", "a.txt"), make([]byte, 3000), 0o644)
+	p := &pairEditor{owner: d, original: config.Pair{Name: "Archive", Local: local, Remote: "/archive",
+		Transport: config.ProtocolSFTP, Direction: config.DirUpload}}
+	if err := p.create(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.dialog.Dispose()
+	fillTree(t, p)
+	p.tree.countSizes(p.tree.gen, p.tree.roots)
+	p.tree.countSizes(p.tree.gen, p.tree.roots) // a second request queues behind the first
+	docs := findNode(p.tree.roots, "Docs")
+	deadline := time.Now().Add(5 * time.Second)
+	callback := windows.NewCallback(func(_ win.HWND, _ uint32, _, _ uintptr) uintptr {
+		if docs.sized || time.Now().After(deadline) {
+			p.dialog.Cancel()
+		}
+		return 0
+	})
+	timer := win.SetTimer(p.dialog.Handle(), 1, 20, callback)
+	defer win.KillTimer(p.dialog.Handle(), timer)
+	p.dialog.FormBase.Run() // runs the Synchronize callbacks
+	if !docs.sized || docs.size != 3000 || docs.capped {
+		t.Fatalf("Docs = %+v", docs)
+	}
+	p.tree.mu.Lock()
+	p.tree.gen++ // what a reload does
+	p.tree.mu.Unlock()
+	p.tree.load(local)
+	p.tree.mu.Lock()
+	queued := len(p.tree.jobs)
+	p.tree.mu.Unlock()
+	if queued != 0 {
+		t.Errorf("a reload left %d size jobs queued", queued)
+	}
 }
