@@ -464,6 +464,9 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	}
 	defer c.Close()
 	opts := a.runOptions(cfg, pair)
+	if profile, ok := findConnection(cfg, pair.Protocol(), pair.ConnectionID); ok {
+		opts.limitKBps = limitKBps(profile)
+	}
 	a.probeUploadResume(c, pair, &opts)
 	a.warnDatesOnce(c, pair)
 	join := make(chan struct{}, 1)

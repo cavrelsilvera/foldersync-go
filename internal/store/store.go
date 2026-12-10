@@ -77,3 +77,35 @@ func (d *DB) DropPair(pair string) error {
 		return tx.DeleteBucket([]byte(pair))
 	})
 }
+
+// notes holds small facts the engine learned, outside any pair's file state.
+var notes = []byte("\x00notes")
+
+// Note reads a learned fact. It reports false when there is none.
+func (d *DB) Note(key string, into any) bool {
+	found := false
+	d.b.View(func(tx *bolt.Tx) error {
+		if bk := tx.Bucket(notes); bk != nil {
+			if v := bk.Get([]byte(key)); v != nil {
+				found = json.Unmarshal(v, into) == nil
+			}
+		}
+		return nil
+	})
+	return found
+}
+
+// SetNote saves a learned fact.
+func (d *DB) SetNote(key string, value any) error {
+	v, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return d.b.Update(func(tx *bolt.Tx) error {
+		bk, err := tx.CreateBucketIfNotExists(notes)
+		if err != nil {
+			return err
+		}
+		return bk.Put([]byte(key), v)
+	})
+}

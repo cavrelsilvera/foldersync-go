@@ -161,6 +161,11 @@ func (p Pair) CheckInterval(fallback time.Duration) time.Duration {
 func (p Pair) UploadLimit() int   { return min(MaxTransferFiles, max(1, p.UploadFiles)) }
 func (p Pair) DownloadLimit() int { return min(MaxTransferFiles, max(1, p.DownloadFiles)) }
 
+// A pair without a number of simultaneous transfers lets FolderSync choose:
+// it measures what the connection gains from one more file.
+func (p Pair) UploadAuto() bool   { return p.UploadFiles == 0 }
+func (p Pair) DownloadAuto() bool { return p.DownloadFiles == 0 }
+
 type Config struct {
 	Machine     string       `json:"machine"`
 	Server      Server       `json:"server"`

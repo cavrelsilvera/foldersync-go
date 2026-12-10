@@ -115,8 +115,9 @@ func (p *pairEditor) create() error {
 	p.direction.SetCurrentIndex(max(0, slices.Index(directions, p.original.Direction)))
 	p.mode.SetCurrentIndex(max(0, slices.Index(oneWayModes, p.original.OneWayMode)))
 	p.conflict.SetCurrentIndex(max(0, slices.Index(conflictModes, p.original.Conflict)))
-	p.uploadFiles.SetCurrentIndex(p.original.UploadLimit() - 1)
-	p.downloadFiles.SetCurrentIndex(p.original.DownloadLimit() - 1)
+	// Index 0 is Automatic; index n is n files at a time.
+	p.uploadFiles.SetCurrentIndex(min(config.MaxTransferFiles, max(0, p.original.UploadFiles)))
+	p.downloadFiles.SetCurrentIndex(min(config.MaxTransferFiles, max(0, p.original.DownloadFiles)))
 	p.updateControls()
 	p.dialog.Closing().Attach(func(canceled *bool, reason walk.CloseReason) { *canceled = p.job.active })
 	return nil
@@ -187,10 +188,10 @@ func (p *pairEditor) transferPage() ui.TabPage {
 	return ui.TabPage{Title: "Transfers", Layout: ui.VBox{Spacing: 10}, Children: []ui.Widget{
 		ui.GroupBox{Title: "SFTP files at a time", Layout: ui.Grid{Columns: 2, Spacing: 8}, Children: []ui.Widget{
 			ui.Label{Text: "Simultaneous uploads", Row: 0},
-			ui.ComboBox{AssignTo: &p.uploadFiles, Model: transferChoices(), Row: 0, Column: 1, ToolTipText: "Maximum number of different files this pair uploads at once over SFTP."},
+			ui.ComboBox{AssignTo: &p.uploadFiles, Model: transferChoices(), Row: 0, Column: 1, ToolTipText: "Automatic sends small files several at once and measures whether a second large file raises the total speed. A number fixes how many files upload at once."},
 			ui.Label{Text: "Simultaneous downloads", Row: 1},
 			ui.ComboBox{AssignTo: &p.downloadFiles, Model: transferChoices(), Row: 1, Column: 1,
-				ToolTipText: "Maximum number of files this pair downloads at once over SFTP. Downloads that share a linked destination run one at a time."},
+				ToolTipText: "Automatic measures what the connection gains from one more file. A number fixes how many files download at once. Downloads that share a linked destination run one at a time."},
 		}},
 		ui.Label{AssignTo: &p.transferHint, NoPrefix: true},
 		pairOptionsGroup("File links",
@@ -213,9 +214,9 @@ func pairCheck(target **walk.CheckBox, text string, checked bool, tip string) ui
 }
 
 func transferChoices() []string {
-	values := make([]string, config.MaxTransferFiles)
-	for i := range values {
-		values[i] = strconv.Itoa(i + 1)
+	values := []string{"Automatic"}
+	for i := range config.MaxTransferFiles {
+		values = append(values, strconv.Itoa(i+1))
 	}
 	return values
 }
@@ -297,8 +298,8 @@ func (p *pairEditor) prepareSave() {
 	pair.Name, pair.Local, pair.Remote = strings.TrimSpace(p.name.Text()), strings.TrimSpace(p.local.Text()), strings.TrimSpace(p.remote.Text())
 	pair.Transport = p.protocol()
 	if pair.Protocol() != config.ProtocolWebDAV {
-		pair.UploadFiles = max(1, p.uploadFiles.CurrentIndex()+1)
-		pair.DownloadFiles = max(1, p.downloadFiles.CurrentIndex()+1)
+		pair.UploadFiles = max(0, p.uploadFiles.CurrentIndex())
+		pair.DownloadFiles = max(0, p.downloadFiles.CurrentIndex())
 	}
 	if len(p.profiles) == 0 {
 		p.message.SetText("Save a connection for this protocol first.")
