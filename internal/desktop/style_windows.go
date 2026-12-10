@@ -64,6 +64,7 @@ func loadTheme() bool {
 	selectedTint, selectedInk = walk.RGB(0xF2, 0xF5, 0xFB), contentInk
 	cardSelected, cardLine = walk.RGB(0xF7, 0xF9, 0xFD), walk.RGB(0xC9, 0xD3, 0xE6)
 	inactiveTint, inactiveLine, inactiveInk = walk.RGB(0xFD, 0xF7, 0xF7), walk.RGB(0xEE, 0xDC, 0xDC), walk.RGB(0x9C, 0x6F, 0x6F)
+	lightenLocalColors()
 	return changed
 }
 

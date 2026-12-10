@@ -179,15 +179,70 @@ type Config struct {
 	LogKeepDays int `json:"logKeepDays,omitempty"`
 	// InterfaceFont is the typeface of the windows; empty = DefaultInterfaceFont.
 	InterfaceFont string `json:"interfaceFont,omitempty"`
-	// Theme is the color theme: empty = light, ThemeDark or ThemeSystem.
+	// Theme is the color theme: empty = light, ThemeDark, ThemeSystem or ThemeSchedule.
 	Theme string `json:"theme,omitempty"`
+	// ThemeLightFrom and ThemeDarkFrom are the local times, as 15:04, at
+	// which ThemeSchedule turns light and dark; empty = 07:00 and 19:00.
+	ThemeLightFrom string `json:"themeLightFrom,omitempty"`
+	ThemeDarkFrom  string `json:"themeDarkFrom,omitempty"`
 }
 
 // Color themes besides the default light one.
 const (
-	ThemeDark   = "dark"
-	ThemeSystem = "system" // follow the Windows or browser setting
+	ThemeDark     = "dark"
+	ThemeSystem   = "system"   // follow the Windows or browser setting
+	ThemeSchedule = "schedule" // light by day, dark by night, on the local clock
 )
+
+// Default times of ThemeSchedule.
+const (
+	DefaultLightFrom = "07:00"
+	DefaultDarkFrom  = "19:00"
+)
+
+// ThemeTimes returns the schedule's light and dark start times.
+func (c Config) ThemeTimes() (lightFrom, darkFrom string) {
+	lightFrom, darkFrom = c.ThemeLightFrom, c.ThemeDarkFrom
+	if _, ok := ClockMinutes(lightFrom); !ok {
+		lightFrom = DefaultLightFrom
+	}
+	if _, ok := ClockMinutes(darkFrom); !ok {
+		darkFrom = DefaultDarkFrom
+	}
+	return lightFrom, darkFrom
+}
+
+// ClockMinutes reads a 15:04 time as minutes after midnight.
+func ClockMinutes(clock string) (int, bool) {
+	t, err := time.Parse("15:04", clock)
+	if err != nil {
+		return 0, false
+	}
+	return t.Hour()*60 + t.Minute(), true
+}
+
+// ThemeIsDark reports whether the theme is dark at now. systemDark is the
+// operating system's choice, for ThemeSystem.
+func (c Config) ThemeIsDark(now time.Time, systemDark bool) bool {
+	switch c.Theme {
+	case ThemeDark:
+		return true
+	case ThemeSystem:
+		return systemDark
+	case ThemeSchedule:
+		lightFrom, darkFrom := c.ThemeTimes()
+		light, _ := ClockMinutes(lightFrom)
+		dark, _ := ClockMinutes(darkFrom)
+		minute := now.Hour()*60 + now.Minute()
+		switch {
+		case light < dark: // light by day, as usual
+			return minute < light || minute >= dark
+		case dark < light: // dark period inside the day
+			return minute >= dark && minute < light
+		}
+	}
+	return false
+}
 
 // InterfaceFonts are the typefaces offered for the interface. None is
 // bundled or installed: the first seven ship with Windows, and the others
