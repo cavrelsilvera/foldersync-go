@@ -128,6 +128,7 @@ type Pair struct {
 	// verified; one-way Copy or Upload each version once only.
 	MoveSource              bool `json:"moveSource,omitempty"`
 	DeleteSourcePermanently bool `json:"deleteSourcePermanently,omitempty"` // instead of moving it to trash
+	TrashDays               int  `json:"trashDays,omitempty"`               // empty .fsync-trash run folders older than this; 0 keeps them
 }
 
 const MaxTransferFiles = 12
@@ -235,6 +236,7 @@ func (p *Pair) Normalize() error {
 	if !p.MoveSource {
 		p.DeleteSourcePermanently = false
 	}
+	p.TrashDays = min(max(p.TrashDays, 0), MaxTrashDays)
 	switch p.Conflict {
 	case ConflictKeepBoth, ConflictNewest, ConflictLocal, ConflictRemote, ConflictSkip:
 	case "":
@@ -330,3 +332,9 @@ func (f *File) Update(fn func(*Config) error) error {
 func (p Pair) CanMoveSource() bool {
 	return p.Direction != DirTwoWay && p.Direction != "" && p.OneWayMode != ModeMirror
 }
+
+// MaxTrashDays is the longest trash retention a pair can set.
+const MaxTrashDays = 3650
+
+// DefaultTrashDays is offered when a pair starts moving sources to trash.
+const DefaultTrashDays = 7

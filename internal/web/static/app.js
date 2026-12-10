@@ -424,6 +424,7 @@ function moveVisibility() {
   $('pMove').disabled = !allowed;
   $('pMovePermanent').disabled = !allowed || !$('pMove').checked;
   $('pMoveNote').hidden = allowed;
+  $('pTrashNote').hidden = !$('pMove').checked || $('pMovePermanent').checked;
 }
 
 function moveChanged() {
@@ -434,6 +435,7 @@ function moveChanged() {
         'Files that are already on both sides, files that fail, and files that change during the transfer stay where they are.')) {
       $('pMove').checked = false;
     }
+    if ($('pMove').checked && Number($('pTrashDays').value) === 0) $('pTrashDays').value = 7;
   }
   moveVisibility();
 }
@@ -466,6 +468,7 @@ function openPair(p) {
   $('pSystem').checked = !p?.syncTempFiles;
   $('pMove').checked = !!p?.moveSource;
   $('pMovePermanent').checked = !!p?.deleteSourcePermanently;
+  $('pTrashDays').value = p?.trashDays || 0;
   $('pInclude').value = (p?.include || []).join('\n');
   $('pIgnore').value = (p?.ignore || []).join('\n');
   checkFilters();
@@ -488,6 +491,7 @@ async function savePair(ev) {
     followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
     skipSubfolders: !$('pSubfolders').checked, syncTempFiles: !$('pSystem').checked,
     moveSource: $('pMove').checked, deleteSourcePermanently: $('pMove').checked && $('pMovePermanent').checked,
+    trashDays: Math.max(0, Math.round(Number($('pTrashDays').value) || 0)),
     include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value) };
   if (!checkFilters()) return;
   if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&
@@ -617,6 +621,7 @@ $('pairForm').addEventListener('submit', savePair);
 $('pDirection').onchange = pairVisibility;
 $('pMode').onchange = moveVisibility;
 $('pMove').onchange = moveChanged;
+$('pMovePermanent').onchange = moveVisibility;
 $('pTransport').onchange = () => pairConnections('');
 $('pLocalBrowse').onclick = () => openBrowse('local');
 $('pRemoteBrowse').onclick = () => openBrowse('remote');

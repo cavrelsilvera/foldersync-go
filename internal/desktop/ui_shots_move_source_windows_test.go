@@ -35,8 +35,11 @@ func TestCaptureMoveSource(t *testing.T) {
 	}
 	defer d.window.Dispose()
 	defer d.monitor.stop()
-	pair := config.Pair{ID: "p1", Name: "follow-me", Local: t.TempDir(), Remote: "/follow-me/backups", Direction: config.DirUpload,
-		MoveSource: true}
+	local := t.TempDir()
+	os.MkdirAll(filepath.Join(local, ".fsync-trash", "20261201-101500"), 0o755)
+	os.WriteFile(filepath.Join(local, ".fsync-trash", "20261201-101500", "part.001"), make([]byte, 3<<20), 0o644)
+	pair := config.Pair{ID: "p1", Name: "follow-me", Local: local, Remote: "/follow-me/backups", Direction: config.DirUpload,
+		MoveSource: true, TrashDays: 7}
 	d.window.Starting().Attach(func() {
 		time.AfterFunc(400*time.Millisecond, func() {
 			d.window.Synchronize(func() {

@@ -459,6 +459,7 @@ func (r *run) execute() error {
 	r.deleteAbandoned()
 	r.expirePartials(ls.expiredPartials, rs.expiredPartials)
 	r.syncDirs(dirs, ls.items, rs.items, state)
+	r.emptyTrash()
 	return r.ctx.Err()
 }
 

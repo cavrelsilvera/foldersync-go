@@ -54,6 +54,8 @@ type pairEditor struct {
 	systemFiles                                                     *walk.CheckBox
 	moveSource, deleteSource                                        *walk.CheckBox
 	moveSourceNote                                                  *walk.Label
+	trashNote                                                       *walk.Label
+	trashDays                                                       *walk.NumberEdit
 	includeNote, ignoreNote                                         *walk.Label
 	filterError                                                     bool
 	tabs                                                            *walk.TabWidget
@@ -109,6 +111,7 @@ func (p *pairEditor) create() error {
 		p.transport.SetCurrentIndex(2)
 	}
 	p.loadConnections(p.original.ConnectionID)
+	p.showTrashSize()
 	p.direction.SetCurrentIndex(max(0, slices.Index(directions, p.original.Direction)))
 	p.mode.SetCurrentIndex(max(0, slices.Index(oneWayModes, p.original.OneWayMode)))
 	p.conflict.SetCurrentIndex(max(0, slices.Index(conflictModes, p.original.Conflict)))
@@ -316,6 +319,7 @@ func (p *pairEditor) prepareSave() {
 	pair.SyncTempFiles = !p.systemFiles.Checked()
 	pair.MoveSource = p.moveSource.Checked() && p.moveSourceAllowed()
 	pair.DeleteSourcePermanently = pair.MoveSource && p.deleteSource.Checked()
+	pair.TrashDays = int(p.trashDays.Value())
 	if pair.Disabled && !p.original.Disabled && p.owner.busy(pair.ID) && !confirmDisable(p.dialog, pair.Name) {
 		return
 	}

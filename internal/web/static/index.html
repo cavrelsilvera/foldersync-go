@@ -125,7 +125,10 @@
     <div id="pMoveWrap">
       <label class="check"><input type="checkbox" id="pMove"> <span id="pMoveText">After a file is uploaded and verified on the server, move the local copy to .fsync-trash</span></label>
       <label class="check"><input type="checkbox" id="pMovePermanent"> Delete permanently instead of moving to trash</label>
+      <span id="pTrashNote" class="note">Trash stays on the same drive, so it doesn't free space until it's emptied. Tick 'Delete permanently' to free space right away.</span>
     </div>
+    <label>Empty .fsync-trash after (days, 0 keeps it)
+      <input type="number" id="pTrashDays" min="0" max="3650" step="1" value="0"></label>
     <span id="pMoveNote" class="note">Moving the source after transfer is available with Upload only or Download only, in Copy or Upload each version once mode.</span>
     <label class="check"><input type="checkbox" id="pFollow"> Follow symbolic links and junctions</label>
     <label class="check"><input type="checkbox" id="pHard"> Keep hard links intact (write downloads in place)</label>
