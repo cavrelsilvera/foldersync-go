@@ -39,13 +39,17 @@ const (
 )
 
 type desktop struct {
-	tray         *desktopTray            // nil without a notification area
-	runEstimates map[string]*runEstimate // running syncs, for their percentage and time left
-	app          *core.App
-	window       *walk.MainWindow
-	tabs         *navRail
-	state        *walk.Label
-	pause        *walk.PushButton
+	tray          *desktopTray // nil without a notification area
+	closeAction   string       // what the close button does; empty asks
+	closeChoice   *walk.ComboBox
+	userClose     bool                    // the close button, Alt+F4 or the taskbar asked to close
+	endingSession bool                    // Windows is shutting down or signing out
+	runEstimates  map[string]*runEstimate // running syncs, for their percentage and time left
+	app           *core.App
+	window        *walk.MainWindow
+	tabs          *navRail
+	state         *walk.Label
+	pause         *walk.PushButton
 
 	monitor                    folderMonitor
 	webdavChoice, sftpChoice   *walk.RadioButton
@@ -100,6 +104,7 @@ func Run(app *core.App, startInTray bool) error {
 	defer d.monitor.stop()
 	defer markInstance(d.window, app.Dir)()
 	watchActivation(d.window, func() { d.showFromElsewhere(tray) })
+	d.watchClose()
 
 	handle := d.window.Handle()
 	refresh := windows.NewCallback(func(hwnd uintptr, _ uint32, _ uintptr, _ uint32) uintptr {
@@ -194,6 +199,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 			app.Log("", "warn", "could not save the window layout: "+err.Error())
 		}
 	})
+	d.closeChoice.SetCurrentIndex(max(0, slices.Index(closeActions, d.closeAction)))
 	d.ready = true
 	d.logKeep.SetValue(float64(app.LogInfo().KeepDays))
 	d.connection.selectProfile("")
@@ -208,6 +214,10 @@ func createDesktop(app *core.App) (*desktop, error) {
 		d.tabs.SetCurrentIndex(connectionsTab)
 	}
 	d.window.Closing().Attach(func(canceled *bool, reason walk.CloseReason) {
+		if d.closeToTray() {
+			*canceled = true
+			return
+		}
 		if d.connection.job.active || d.sftp.job.active || d.ftp.job.active || d.activity.job.active {
 			*canceled = true
 			return
@@ -229,6 +239,7 @@ func (d *desktop) settingsPage() ui.TabPage {
 			ui.Label{Text: "Choose whether FolderSync opens in the tray at sign-in.", TextColor: mutedText},
 			ui.HSpacer{},
 		}},
+		d.closeSettingGroup(),
 		ui.GroupBox{Title: "Activity history", Layout: ui.HBox{Margins: pageMargins, Spacing: 8}, Children: []ui.Widget{
 			ui.Label{Text: "Keep archived logs for"},
 			ui.NumberEdit{AssignTo: &d.logKeep, MinValue: 0, MaxValue: 3650, MinSize: ui.Size{Width: 82}, MaxSize: ui.Size{Width: 90}},
