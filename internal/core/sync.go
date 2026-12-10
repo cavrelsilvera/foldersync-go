@@ -266,7 +266,7 @@ func syncPairWithOptions(ctx context.Context, pair config.Pair, machine string, 
 		r.closeJoin()
 		monitor.endRun(pair.ID)
 	}()
-	filter, err := config.NewFilter(pair.Include, pair.Ignore)
+	filter, err := config.PairFilter(pair)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -295,6 +295,13 @@ func (r *run) execute() error {
 	state, err := r.db.Load(r.pair.ID)
 	if err != nil {
 		return fmt.Errorf("cannot read the sync database: %w", err)
+	}
+	// Records the filters leave out stay as they are, so a file that comes
+	// back into the sync later is not taken for one deleted meanwhile.
+	for rel, rec := range state {
+		if r.filter.OutOfScope(rel, rec.Dir) {
+			delete(state, rel)
+		}
 	}
 	root, err := r.c.Stat(r.ctx, r.pair.Remote)
 	switch {

@@ -22,6 +22,8 @@ func (p *pairEditor) filtersPage() ui.TabPage {
 			MinSize: ui.Size{Height: 96}, ToolTipText: tip, OnTextChanged: p.checkFilters}
 	}
 	return ui.TabPage{Title: "Filters", Layout: ui.VBox{Spacing: 10}, Children: []ui.Widget{
+		pairCheck(&p.subfolders, "Include subfolders", !p.original.SkipSubfolders,
+			"When off, only files directly in the pair folder sync. Subfolders are left alone on both sides: never copied, changed or deleted."),
 		ui.GroupBox{Title: "Only include", Layout: ui.VBox{Spacing: 4}, Children: []ui.Widget{
 			box(&p.includeBox, p.original.Include, "Sync only files that match one of these lines. Folders are still searched."),
 			ui.Label{AssignTo: &p.includeNote, Text: includeHint, NoPrefix: true},

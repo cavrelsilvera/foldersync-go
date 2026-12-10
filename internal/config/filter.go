@@ -17,6 +17,7 @@ const RegexPrefix = "re:"
 // relative to the pair folder and use / on every system.
 type Filter struct {
 	include, ignore []*regexp.Regexp
+	topOnly         bool // files directly in the pair folder only
 }
 
 // FilterLines splits a multi-line box into pattern lines. Blank lines and
@@ -136,6 +137,9 @@ func (f *Filter) Skip(rel string, dir bool) bool {
 	if f == nil {
 		return false
 	}
+	if f.topOnly && strings.Contains(rel, "/") {
+		return true
+	}
 	if matchAny(f.ignore, rel) {
 		return true
 	}
@@ -146,6 +150,9 @@ func (f *Filter) Skip(rel string, dir bool) bool {
 func (f *Filter) Ignored(rel string) bool {
 	if f == nil {
 		return false
+	}
+	if f.topOnly && strings.Contains(rel, "/") {
+		return true
 	}
 	for p := rel; p != "." && p != "/" && p != ""; p = path.Dir(p) {
 		if matchAny(f.ignore, p) {
@@ -167,4 +174,33 @@ func matchAny(list []*regexp.Regexp, rel string) bool {
 		}
 	}
 	return false
+}
+
+// PairFilter is NewFilter for a pair, plus its Include subfolders choice.
+// A pair that keeps every file in every folder gets a nil filter.
+func PairFilter(p Pair) (*Filter, error) {
+	f, err := NewFilter(p.Include, p.Ignore)
+	if err != nil || !p.SkipSubfolders {
+		return f, err
+	}
+	if f == nil {
+		f = &Filter{}
+	}
+	f.topOnly = true
+	return f, nil
+}
+
+// TopOnly reports whether only files directly in the pair folder sync.
+func (f *Filter) TopOnly() bool { return f != nil && f.topOnly }
+
+// OutOfScope reports whether a path is left alone by the sync: never
+// copied, deleted or forgotten. A record of it stays as it is.
+func (f *Filter) OutOfScope(rel string, dir bool) bool {
+	if f == nil {
+		return false
+	}
+	if f.topOnly && (dir && rel != "" || strings.Contains(rel, "/")) {
+		return true
+	}
+	return f.Ignored(rel) || !dir && !f.Included(rel)
 }
