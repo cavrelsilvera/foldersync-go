@@ -44,6 +44,7 @@ type desktop struct {
 	editorSize    walk.Size    // pair editor size, at 96 DPI
 	closeChoice   *walk.ComboBox
 	fontChoice    *walk.ComboBox
+	themeChoice   *walk.ComboBox
 	font          string   // interface font in use
 	fonts         []string // interface fonts this computer has
 	userClose     bool                    // the close button, Alt+F4 or the taskbar asked to close
@@ -149,7 +150,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 	d.connection.owner, d.activity.owner, d.sftp.owner, d.transfers.owner = d, d, d, d
 	d.ftp.owner = d
 	d.transfers.sort = startOrder
-	loadTheme()
+	useTheme(app.Config().Theme)
 	d.tabs = &navRail{changed: d.tabChanged}
 	// Build pages in rail order; page() records each title.
 	pages := []ui.Widget{
@@ -190,6 +191,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 	d.activity.ledger.attach(d.activity.table)
 	d.webdavChoice.SetChecked(true)
 	d.applyStyle()
+	themeForm(d.window)
 	followDPI(d.window, func() {
 		d.tabs.fitHeader()
 		d.applyStyle()
@@ -247,7 +249,7 @@ func (d *desktop) settingsPage() ui.TabPage {
 			ui.HSpacer{},
 		}},
 		d.closeSettingGroup(),
-		d.fontSettingGroup(),
+		d.appearanceGroup(),
 		ui.GroupBox{Title: "Activity history", Layout: ui.HBox{Margins: pageMargins, Spacing: 8}, Children: []ui.Widget{
 			ui.Label{Text: "Keep archived logs for"},
 			ui.NumberEdit{AssignTo: &d.logKeep, MinValue: 0, MaxValue: 3650, MinSize: ui.Size{Width: 82}, MaxSize: ui.Size{Width: 90}},
@@ -262,24 +264,42 @@ func (d *desktop) settingsPage() ui.TabPage {
 	}}
 }
 
-// fontSettingGroup picks the interface font. Windows already built keep
-// their fonts, so the choice applies when FolderSync starts again.
-func (d *desktop) fontSettingGroup() ui.GroupBox {
-	return ui.GroupBox{Title: "Interface font", Layout: ui.HBox{Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
+// Theme choices in menu order, and their labels.
+var (
+	themes      = []string{"", config.ThemeDark, config.ThemeSystem}
+	themeLabels = []string{"Light", "Dark", "Match Windows"}
+)
+
+// appearanceGroup picks the theme and the interface font. Windows already
+// built keep their colors and fonts, so both apply when FolderSync starts again.
+func (d *desktop) appearanceGroup() ui.GroupBox {
+	saved := func(what string, err error) {
+		if err != nil {
+			d.settingsStatus.SetText(err.Error())
+			return
+		}
+		d.settingsStatus.SetText(what + " saved. It applies the next time FolderSync starts.")
+	}
+	return ui.GroupBox{Title: "Appearance", Layout: ui.Grid{Columns: 3, Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
+		ui.Label{Text: "Theme"},
+		ui.ComboBox{AssignTo: &d.themeChoice, Model: themeLabels, CurrentIndex: max(0, slices.Index(themes, d.app.Config().Theme)),
+			MinSize: ui.Size{Width: 260},
+			OnCurrentIndexChanged: func() {
+				if d.ready {
+					saved("Theme", d.app.SetTheme(themes[max(0, d.themeChoice.CurrentIndex())]))
+				}
+			}},
+		ui.Label{Text: "Match Windows follows the app mode in Windows color settings.", TextColor: mutedText},
+		ui.Label{Text: "Interface font"},
 		ui.ComboBox{AssignTo: &d.fontChoice, Model: d.fonts, CurrentIndex: max(0, slices.Index(d.fonts, d.font)),
 			MinSize: ui.Size{Width: 260},
 			OnCurrentIndexChanged: func() {
-				if !d.ready {
-					return
+				if d.ready {
+					saved("Interface font", d.app.SetInterfaceFont(d.fonts[max(0, d.fontChoice.CurrentIndex())]))
 				}
-				if err := d.app.SetInterfaceFont(d.fonts[max(0, d.fontChoice.CurrentIndex())]); err != nil {
-					d.settingsStatus.SetText(err.Error())
-					return
-				}
-				d.settingsStatus.SetText("Interface font saved. It applies the next time FolderSync starts.")
 			}},
-		ui.Label{Text: "Fonts already on this computer. Applies the next time FolderSync starts.", TextColor: mutedText},
-		ui.HSpacer{},
+		ui.Label{Text: "Fonts already on this computer.", TextColor: mutedText},
+		ui.Label{Text: "Changes apply the next time FolderSync starts.", TextColor: mutedText, ColumnSpan: 3},
 	}}
 }
 

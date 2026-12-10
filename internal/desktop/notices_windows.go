@@ -37,6 +37,7 @@ func (d *desktop) showNotices() {
 		d.report(err)
 		return
 	}
+	themeForm(dialog)
 	defer dialog.Dispose()
 	placeDialogOnOwnerMonitor(dialog, d.window)
 	dialog.Run()

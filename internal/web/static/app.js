@@ -784,15 +784,22 @@ $('logKeepSave').onclick = async () => {
   catch (e) { msg('logMsg', e.message, 'err'); }
 };
 function useFont(name) { document.documentElement.style.setProperty('--ui-font', JSON.stringify(name)); }
+function useTheme(theme) { document.documentElement.dataset.theme = theme; }
 api('/api/appearance').then(a => {
   fillSelect($('uiFont'), a.fonts.map(f => [f, f]));
   $('uiFont').value = a.font;
+  $('uiTheme').value = a.theme;
   useFont(a.font);
+  useTheme(a.theme);
 }).catch(() => {});
-$('uiFont').onchange = async () => {
-  try { await api('/api/appearance', { font: $('uiFont').value }); useFont($('uiFont').value); msg('uiFontMsg', 'Saved.', 'ok'); }
-  catch (e) { msg('uiFontMsg', e.message, 'err'); }
-};
+async function saveAppearance() {
+  try {
+    await api('/api/appearance', { font: $('uiFont').value, theme: $('uiTheme').value });
+    useFont($('uiFont').value); useTheme($('uiTheme').value); msg('uiFontMsg', 'Saved.', 'ok');
+  } catch (e) { msg('uiFontMsg', e.message, 'err'); }
+}
+$('uiFont').onchange = saveAppearance;
+$('uiTheme').onchange = saveAppearance;
 $('browseCancel').onclick = () => $('browseDlg').close();
 $('browseUp').onclick = () => loadBrowse(browse.kind === 'local' ? (browse.parent || '') : (browse.parent || '/'));
 $('browseSelect').onclick = () => {

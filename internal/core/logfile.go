@@ -245,6 +245,14 @@ func (a *App) SetInterfaceFont(name string) error {
 	return a.cfg.Update(func(c *config.Config) error { c.InterfaceFont = name; return nil })
 }
 
+// SetTheme stores the color theme: "" (light), dark or system.
+func (a *App) SetTheme(theme string) error {
+	if theme != "" && theme != config.ThemeDark && theme != config.ThemeSystem {
+		return fmt.Errorf("unknown theme %q", theme)
+	}
+	return a.cfg.Update(func(c *config.Config) error { c.Theme = theme; return nil })
+}
+
 // LogPath returns the log file of a day ("" or today = the current log).
 func (a *App) LogPath(day string) (string, error) {
 	a.logMu.Lock()

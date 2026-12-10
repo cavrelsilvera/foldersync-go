@@ -52,6 +52,7 @@ func chooseLocationChange(owner walk.Form, preview core.ChangePreview) (string, 
 	if err := change.Create(owner); err != nil {
 		return "", err
 	}
+	themeForm(dialog)
 	defer dialog.Dispose()
 	placeDialogOnOwnerMonitor(dialog, owner)
 	dialog.Run()
@@ -132,6 +133,7 @@ func (b *remoteBrowser) create(owner walk.Form, initial string) error {
 	if err := view.Create(owner); err != nil {
 		return err
 	}
+	themeForm(b.dialog)
 	placeDialogOnOwnerMonitor(b.dialog, owner)
 	b.ledger.attach(b.list)
 	setRowHeight(b.list, tableRowHeight)
