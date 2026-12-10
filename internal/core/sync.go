@@ -485,8 +485,10 @@ func (r *run) independentDownload(a fileAction, linkedDirs []string) bool {
 	return err == nil && fi.Mode().IsRegular() && (!r.pair.PreserveHardlinks || fsx.Links(r.abs(a.rel), fi) <= 1)
 }
 
-// With joined set, workers that run out of files take uploads that joined
-// the run meanwhile.
+// With joined set, the batch keeps limit workers: one that runs out of files
+// takes uploads that join the run, and waits for more while another worker
+// is still busy. So files that arrive one by one during a long upload still
+// run side by side, up to the pair's limit.
 func (r *run) transferBatch(files []fileAction, limit int, include func(fileAction) bool, joined bool) []fileAction {
 	jobs := make(chan fileAction, len(files))
 	rest := files[:0]
@@ -498,19 +500,28 @@ func (r *run) transferBatch(files []fileAction, limit int, include func(fileActi
 		}
 	}
 	close(jobs)
+	count := min(limit, len(jobs))
+	if joined {
+		count = limit
+	}
 	var workers sync.WaitGroup
-	for range min(limit, len(jobs)) {
+	for range count {
+		r.workerBusy(1)
 		workers.Go(func() {
 			for a := range jobs {
 				if r.ctx.Err() != nil {
-					return
+					break
 				}
 				r.applyFile(a)
 			}
-			for joined && r.ctx.Err() == nil {
-				a, ok := r.nextJoined()
+			if !joined {
+				r.workerBusy(-1)
+				return
+			}
+			for {
+				a, ok := r.awaitJoined()
 				if !ok {
-					break
+					return
 				}
 				r.applyFile(a)
 			}
