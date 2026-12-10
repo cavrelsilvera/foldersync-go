@@ -150,7 +150,7 @@ func createDesktop(app *core.App) (*desktop, error) {
 	d.connection.owner, d.activity.owner, d.sftp.owner, d.transfers.owner = d, d, d, d
 	d.ftp.owner = d
 	d.transfers.sort = startOrder
-	useTheme(app.Config().Theme)
+	useTheme(app.Config())
 	d.tabs = &navRail{changed: d.tabChanged}
 	// Build pages in rail order; page() records each title.
 	pages := []ui.Widget{
@@ -266,42 +266,95 @@ func (d *desktop) settingsPage() ui.TabPage {
 
 // Theme choices in menu order, and their labels.
 var (
-	themes      = []string{"", config.ThemeDark, config.ThemeSystem}
-	themeLabels = []string{"Light", "Dark", "Match Windows"}
+	themes      = []string{"", config.ThemeDark, config.ThemeSystem, config.ThemeSchedule}
+	themeLabels = []string{"Light", "Dark", "Match Windows", "Day and night (by time)"}
 )
 
-// appearanceGroup picks the theme and the interface font. Windows already
-// built keep their colors and fonts, so both apply when FolderSync starts again.
+// clockChoices lists the times of day in 30-minute steps as 15:04, plus
+// extra when it falls between them, with their 12-hour labels.
+func clockChoices(extra ...string) (values, labels []string) {
+	for m := 0; m < 24*60; m += 30 {
+		values = append(values, fmt.Sprintf("%02d:%02d", m/60, m%60))
+	}
+	for _, v := range extra {
+		if !slices.Contains(values, v) {
+			values = append(values, v)
+		}
+	}
+	slices.Sort(values)
+	for _, v := range values {
+		t, _ := time.Parse("15:04", v)
+		labels = append(labels, t.Format("3:04 PM"))
+	}
+	return values, labels
+}
+
+// appearanceGroup picks the theme and the interface font. The theme switches
+// the open windows at once; the font applies when FolderSync starts again.
 func (d *desktop) appearanceGroup() ui.GroupBox {
+	cfg := d.app.Config()
+	lightFrom, darkFrom := cfg.ThemeTimes()
+	clocks, clockLabels := clockChoices(lightFrom, darkFrom)
+	var lightChoice, darkChoice *walk.ComboBox
+	var times *walk.Composite
 	saved := func(what string, err error) {
 		if err != nil {
 			d.settingsStatus.SetText(err.Error())
 			return
 		}
-		d.settingsStatus.SetText(what + " saved. It applies the next time FolderSync starts.")
+		d.settingsStatus.SetText(what + " saved.")
+		d.followTheme()
+	}
+	saveTimes := func() {
+		if d.ready {
+			saved("Theme times", d.app.SetThemeTimes(clocks[max(0, lightChoice.CurrentIndex())],
+				clocks[max(0, darkChoice.CurrentIndex())]))
+		}
 	}
 	return ui.GroupBox{Title: "Appearance", Layout: ui.Grid{Columns: 3, Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
 		ui.Label{Text: "Theme"},
-		ui.ComboBox{AssignTo: &d.themeChoice, Model: themeLabels, CurrentIndex: max(0, slices.Index(themes, d.app.Config().Theme)),
+		ui.ComboBox{AssignTo: &d.themeChoice, Model: themeLabels, CurrentIndex: max(0, slices.Index(themes, cfg.Theme)),
 			MinSize: ui.Size{Width: 260},
 			OnCurrentIndexChanged: func() {
+				theme := themes[max(0, d.themeChoice.CurrentIndex())]
+				times.SetVisible(theme == config.ThemeSchedule)
 				if d.ready {
-					saved("Theme", d.app.SetTheme(themes[max(0, d.themeChoice.CurrentIndex())]))
+					saved("Theme", d.app.SetTheme(theme))
 				}
 			}},
 		ui.Label{Text: "Match Windows follows the app mode in Windows color settings.", TextColor: mutedText},
+		ui.Label{},
+		ui.Composite{AssignTo: &times, Visible: cfg.Theme == config.ThemeSchedule, ColumnSpan: 2,
+			Layout: ui.HBox{MarginsZero: true, Spacing: 12}, Children: []ui.Widget{
+				ui.Label{Text: "Light from"},
+				ui.ComboBox{AssignTo: &lightChoice, Model: clockLabels, CurrentIndex: slices.Index(clocks, lightFrom),
+					OnCurrentIndexChanged: saveTimes},
+				ui.Label{Text: "Dark from"},
+				ui.ComboBox{AssignTo: &darkChoice, Model: clockLabels, CurrentIndex: slices.Index(clocks, darkFrom),
+					OnCurrentIndexChanged: saveTimes},
+				ui.Label{Text: "Uses this computer's clock.", TextColor: mutedText},
+				ui.HSpacer{},
+			}},
 		ui.Label{Text: "Interface font"},
 		ui.ComboBox{AssignTo: &d.fontChoice, Model: d.fonts, CurrentIndex: max(0, slices.Index(d.fonts, d.font)),
 			MinSize: ui.Size{Width: 260},
 			OnCurrentIndexChanged: func() {
 				if d.ready {
-					saved("Interface font", d.app.SetInterfaceFont(d.fonts[max(0, d.fontChoice.CurrentIndex())]))
+					err := d.app.SetInterfaceFont(d.fonts[max(0, d.fontChoice.CurrentIndex())])
+					if err == nil {
+						d.settingsStatus.SetText("Interface font saved. It applies the next time FolderSync starts.")
+						return
+					}
+					d.settingsStatus.SetText(err.Error())
 				}
 			}},
-		ui.Label{Text: "Fonts already on this computer.", TextColor: mutedText},
-		ui.Label{Text: "Changes apply the next time FolderSync starts.", TextColor: mutedText, ColumnSpan: 3},
+		ui.Label{Text: "Fonts already on this computer. A new font applies the next time FolderSync starts.",
+			TextColor: mutedText},
 	}}
 }
+
+// followTheme switches the open windows to the palette the theme asks for now.
+func (d *desktop) followTheme() { followTheme(d.app.Config()) }
 
 func (d *desktop) saveLogKeep() {
 	if err := d.app.SetLogKeep(int(d.logKeep.Value())); err != nil {
@@ -681,6 +734,7 @@ func (d *desktop) tick() {
 	d.refresh()
 	d.saveLayoutIfChanged()
 	d.fitOnce()
+	d.followTheme()
 	d.layout.settled = true
 	if d.window.Visible() {
 		switch d.tabs.CurrentIndex() {

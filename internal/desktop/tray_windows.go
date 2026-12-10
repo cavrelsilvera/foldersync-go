@@ -165,6 +165,7 @@ func (t *desktopTray) settingChanged(msg uint32, area string) {
 			return
 		}
 		t.light = taskbarIsLight()
+		appsDark = windowsAppsDark()
 	}
 	t.updateIcon()
 }

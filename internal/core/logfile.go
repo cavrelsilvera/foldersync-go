@@ -245,12 +245,27 @@ func (a *App) SetInterfaceFont(name string) error {
 	return a.cfg.Update(func(c *config.Config) error { c.InterfaceFont = name; return nil })
 }
 
-// SetTheme stores the color theme: "" (light), dark or system.
+// SetTheme stores the color theme: "" (light), dark, system or schedule.
 func (a *App) SetTheme(theme string) error {
-	if theme != "" && theme != config.ThemeDark && theme != config.ThemeSystem {
+	switch theme {
+	case "", config.ThemeDark, config.ThemeSystem, config.ThemeSchedule:
+	default:
 		return fmt.Errorf("unknown theme %q", theme)
 	}
 	return a.cfg.Update(func(c *config.Config) error { c.Theme = theme; return nil })
+}
+
+// SetThemeTimes stores when the schedule theme turns light and dark, as 15:04.
+func (a *App) SetThemeTimes(lightFrom, darkFrom string) error {
+	for _, clock := range []string{lightFrom, darkFrom} {
+		if _, ok := config.ClockMinutes(clock); !ok {
+			return fmt.Errorf("%q is not a time like 07:00", clock)
+		}
+	}
+	return a.cfg.Update(func(c *config.Config) error {
+		c.ThemeLightFrom, c.ThemeDarkFrom = lightFrom, darkFrom
+		return nil
+	})
 }
 
 // LogPath returns the log file of a day ("" or today = the current log).

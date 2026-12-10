@@ -784,22 +784,38 @@ $('logKeepSave').onclick = async () => {
   catch (e) { msg('logMsg', e.message, 'err'); }
 };
 function useFont(name) { document.documentElement.style.setProperty('--ui-font', JSON.stringify(name)); }
-function useTheme(theme) { document.documentElement.dataset.theme = theme; }
+// clockMinutes reads 15:04 as minutes after midnight.
+function clockMinutes(clock) { const [h, m] = clock.split(':').map(Number); return h * 60 + m; }
+// scheduleDark mirrors config.ThemeIsDark for the schedule theme.
+function scheduleDark(lightFrom, darkFrom, now = new Date()) {
+  const m = now.getHours() * 60 + now.getMinutes(), light = clockMinutes(lightFrom), dark = clockMinutes(darkFrom);
+  if (light < dark) return m < light || m >= dark;
+  if (dark < light) return m >= dark && m < light;
+  return false;
+}
+function useTheme(theme) {
+  $('uiTimes').hidden = theme !== 'schedule';
+  if (theme === 'schedule') theme = scheduleDark($('uiLightFrom').value, $('uiDarkFrom').value) ? 'dark' : '';
+  document.documentElement.dataset.theme = theme;
+}
 api('/api/appearance').then(a => {
   fillSelect($('uiFont'), a.fonts.map(f => [f, f]));
   $('uiFont').value = a.font;
   $('uiTheme').value = a.theme;
+  $('uiLightFrom').value = a.lightFrom;
+  $('uiDarkFrom').value = a.darkFrom;
   useFont(a.font);
   useTheme(a.theme);
 }).catch(() => {});
+setInterval(() => useTheme($('uiTheme').value), 30000);
 async function saveAppearance() {
   try {
-    await api('/api/appearance', { font: $('uiFont').value, theme: $('uiTheme').value });
+    await api('/api/appearance', { font: $('uiFont').value, theme: $('uiTheme').value,
+      lightFrom: $('uiLightFrom').value, darkFrom: $('uiDarkFrom').value });
     useFont($('uiFont').value); useTheme($('uiTheme').value); msg('uiFontMsg', 'Saved.', 'ok');
   } catch (e) { msg('uiFontMsg', e.message, 'err'); }
 }
-$('uiFont').onchange = saveAppearance;
-$('uiTheme').onchange = saveAppearance;
+for (const id of ['uiFont', 'uiTheme', 'uiLightFrom', 'uiDarkFrom']) $(id).onchange = saveAppearance;
 $('browseCancel').onclick = () => $('browseDlg').close();
 $('browseUp').onclick = () => loadBrowse(browse.kind === 'local' ? (browse.parent || '') : (browse.parent || '/'));
 $('browseSelect').onclick = () => {

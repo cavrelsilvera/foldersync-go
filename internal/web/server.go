@@ -270,17 +270,22 @@ func (s *Server) logKeep(w http.ResponseWriter, r *http.Request) {
 // appearance reports the interface font and the choices. The browser falls
 // back to system-ui for a font it lacks.
 func (s *Server) appearance(w http.ResponseWriter, r *http.Request) {
-	font := s.app.Config().InterfaceFont
+	cfg := s.app.Config()
+	font := cfg.InterfaceFont
 	if font == "" {
 		font = config.DefaultInterfaceFont
 	}
-	reply(w, map[string]any{"font": font, "fonts": config.InterfaceFonts, "theme": s.app.Config().Theme}, nil)
+	lightFrom, darkFrom := cfg.ThemeTimes()
+	reply(w, map[string]any{"font": font, "fonts": config.InterfaceFonts, "theme": cfg.Theme,
+		"lightFrom": lightFrom, "darkFrom": darkFrom}, nil)
 }
 
 func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Font  string `json:"font"`
-		Theme string `json:"theme"`
+		Font      string `json:"font"`
+		Theme     string `json:"theme"`
+		LightFrom string `json:"lightFrom"`
+		DarkFrom  string `json:"darkFrom"`
 	}
 	if err := read(r, &in); err != nil {
 		reply(w, nil, err)
@@ -289,6 +294,12 @@ func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 	if err := s.app.SetTheme(in.Theme); err != nil {
 		reply(w, nil, err)
 		return
+	}
+	if in.LightFrom != "" || in.DarkFrom != "" {
+		if err := s.app.SetThemeTimes(in.LightFrom, in.DarkFrom); err != nil {
+			reply(w, nil, err)
+			return
+		}
 	}
 	reply(w, nil, s.app.SetInterfaceFont(in.Font))
 }

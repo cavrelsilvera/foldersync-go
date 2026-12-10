@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/lxn/walk"
@@ -12,16 +13,138 @@ import (
 	"foldersync/internal/config"
 )
 
-// darkTheme is set once at startup, before any window is built: the palette
-// is read when windows are declared, so a change applies on the next start.
-// High contrast wins over it.
+// darkTheme says the dark palette is in use. High contrast wins over it.
 var darkTheme bool
 
-// useTheme picks the palette for theme ("" light, dark or system).
-func useTheme(theme string) {
-	darkTheme = theme == config.ThemeDark || theme == config.ThemeSystem && windowsAppsDark()
+// appsDark is the Windows app mode, refreshed when Windows announces a
+// color change, so the clock tick never reads the registry.
+var appsDark = windowsAppsDark()
+
+// useTheme picks the palette before the first window is built.
+func useTheme(cfg config.Config) {
+	darkTheme = cfg.ThemeIsDark(time.Now(), appsDark)
 	base100 = 0 // makes loadTheme reload
 	loadTheme()
+}
+
+// followTheme switches the open windows when the setting, the clock or the
+// Windows app mode asks for the other palette.
+func followTheme(cfg config.Config) {
+	if dark := cfg.ThemeIsDark(time.Now(), appsDark); dark != darkTheme {
+		applyTheme(dark)
+	}
+}
+
+// paletteColors lists every themed color in a fixed order, so a switch can
+// map each old color to its counterpart.
+func paletteColors() []walk.Color {
+	return []walk.Color{base100, base200, base300, contentInk, mutedText, primaryInk, infoInk, successInk,
+		warningInk, errorInk, selectedTint, selectedInk, cardSelected, cardLine, inactiveTint, inactiveLine,
+		inactiveInk, treeBlue, excludedTint, excludedInk, disabledFill, boxBorder, disabledLines, stripFill,
+		stripLine, boxLine, panelFill, syncedTint, syncedInk, leftOutTint, primaryFill, primaryPressed, primaryOff}
+}
+
+// applyTheme switches every open window to the other palette while it runs.
+// What the app paints itself reads the palette when it paints; the colors
+// walk keeps per widget (fills and text colors) move to their counterparts.
+func applyTheme(dark bool) {
+	old := paletteColors()
+	darkTheme = dark
+	base100 = 0
+	loadTheme()
+	next := paletteColors()
+	swap := map[walk.Color]walk.Color{}
+	for i, c := range old {
+		if _, ok := swap[c]; !ok {
+			swap[c] = next[i]
+		}
+	}
+	for form := range themedForms {
+		forEachWindow(form, func(w walk.Window) { recolor(w, swap) })
+		if darkTheme && !highContrast {
+			themeForm(form)
+		} else {
+			lightenForm(form)
+		}
+		win.RedrawWindow(form.Handle(), nil, 0, win.RDW_INVALIDATE|win.RDW_ERASE|win.RDW_FRAME|win.RDW_ALLCHILDREN|win.RDW_UPDATENOW)
+	}
+}
+
+type colored interface {
+	TextColor() walk.Color
+	SetTextColor(walk.Color)
+}
+
+// recolor moves a widget's own fill and text color to the new palette.
+func recolor(w walk.Window, swap map[walk.Color]walk.Color) {
+	if brush, ok := w.Background().(*walk.SolidColorBrush); ok {
+		if c, ok := swap[brush.Color()]; ok {
+			w.SetBackground(solidBrush(c))
+		}
+	}
+	if t, ok := w.(colored); ok {
+		if c, ok := swap[t.TextColor()]; ok {
+			t.SetTextColor(c)
+		}
+	}
+}
+
+// lightenForm undoes themeForm: the light title bar and the standard themes.
+func lightenForm(form walk.Form) {
+	setDarkTitle(form.Handle(), false)
+	win.EnumChildWindows(form.Handle(), lightenChildProc, 0)
+}
+
+var lightenChildProc = windows.NewCallback(lightenChild)
+
+func lightenChild(hwnd win.HWND, _ uintptr) uintptr {
+	switch className(hwnd) {
+	case "Button", "Edit", "ComboBox", "SysHeader32", "ScrollBar":
+		win.SetWindowTheme(hwnd, nil, nil)
+	case "SysListView32":
+		setTheme(hwnd, "Explorer", "")
+		win.SendMessage(hwnd, win.LVM_SETBKCOLOR, 0, uintptr(base100))
+		win.SendMessage(hwnd, win.LVM_SETTEXTBKCOLOR, 0, uintptr(base100))
+		win.SendMessage(hwnd, win.LVM_SETTEXTCOLOR, 0, uintptr(contentInk))
+	case "SysTreeView32":
+		setTheme(hwnd, "Explorer", "")
+		win.SendMessage(hwnd, win.TVM_SETBKCOLOR, 0, ^uintptr(0)) // -1: the system color
+		win.SendMessage(hwnd, win.TVM_SETTEXTCOLOR, 0, ^uintptr(0))
+	}
+	return 1
+}
+
+// setDarkTitle switches a window's title bar between dark and light.
+func setDarkTitle(hwnd win.HWND, dark bool) {
+	on := int32(0)
+	if dark {
+		on = 1
+	}
+	if hr, _, _ := procDwmSetWindowAttribute.Call(uintptr(hwnd), dwmUseImmersiveDarkMode, uintptr(unsafe.Pointer(&on)), 4); hr != 0 {
+		procDwmSetWindowAttribute.Call(uintptr(hwnd), dwmUseImmersiveDarkModeOld, uintptr(unsafe.Pointer(&on)), 4)
+	}
+}
+
+var brushHandles = map[walk.Color]win.HBRUSH{}
+
+// colorBrush shares one GDI brush per color for the life of the process.
+func colorBrush(c walk.Color) win.HBRUSH {
+	if b, ok := brushHandles[c]; ok {
+		return b
+	}
+	b := win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(c)})
+	brushHandles[c] = b
+	return b
+}
+
+// lightenLocalColors sets the light values of the colors outside the palette.
+func lightenLocalColors() {
+	treeBlue, excludedTint, excludedInk = walk.RGB(0x3B, 0x5B, 0x8C), walk.RGB(0xF8, 0xEE, 0xF0), walk.RGB(0xA3, 0x3F, 0x55)
+	disabledFill, boxBorder, disabledLines = walk.RGB(0xE9, 0xEC, 0xF0), walk.RGB(0x8A, 0x94, 0xA3), walk.RGB(0xC3, 0xC9, 0xD2)
+	stripFill, stripLine, boxLine = walk.RGB(0xF4, 0xF6, 0xF9), walk.RGB(0xDD, 0xE2, 0xE8), walk.RGB(0xCF, 0xD6, 0xDF)
+	panelFill, syncedTint, syncedInk = walk.RGB(0xF6, 0xF7, 0xF9), walk.RGB(0xE8, 0xF5, 0xEC), walk.RGB(0x1F, 0x7A, 0x4D)
+	leftOutTint = walk.RGB(0xF8, 0xEE, 0xF0)
+	primaryFill, primaryPressed, primaryOff = walk.RGB(0x3B, 0x5B, 0x8C), walk.RGB(0x2E, 0x48, 0x70), walk.RGB(0xA9, 0xB6, 0xCA)
 }
 
 // windowsAppsDark reads the "Choose your app mode" setting of Windows.
@@ -53,7 +176,6 @@ var (
 	procSetWindowSubclass     = comctl32.NewProc("SetWindowSubclass")
 	procDefSubclassProc       = comctl32.NewProc("DefSubclassProc")
 	darkSubclassProc          = windows.NewCallback(darkSubclass)
-	darkBrush                 win.HBRUSH
 	darkSubclassed            = map[win.HWND]bool{}
 )
 
@@ -62,19 +184,21 @@ const (
 	dwmUseImmersiveDarkModeOld = 19 // earlier Windows 10
 )
 
-// themeForm darkens a window after Create: its title bar, its native
-// controls, and the text colors walk leaves at the system default.
+// themedForms are the open windows a theme switch repaints.
+var themedForms = map[walk.Form]bool{}
+
+// themeForm registers a window after Create and, in the dark theme, darkens
+// its title bar, its native controls, and the text colors walk leaves at the
+// system default.
 func themeForm(form walk.Form) {
+	if !themedForms[form] {
+		themedForms[form] = true
+		form.Disposing().Attach(func() { delete(themedForms, form) })
+	}
 	if !darkTheme || highContrast {
 		return
 	}
-	on := int32(1)
-	if hr, _, _ := procDwmSetWindowAttribute.Call(uintptr(form.Handle()), dwmUseImmersiveDarkMode, uintptr(unsafe.Pointer(&on)), 4); hr != 0 {
-		procDwmSetWindowAttribute.Call(uintptr(form.Handle()), dwmUseImmersiveDarkModeOld, uintptr(unsafe.Pointer(&on)), 4)
-	}
-	if darkBrush == 0 {
-		darkBrush = win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(base100)})
-	}
+	setDarkTitle(form.Handle(), true)
 	if form.Background() == nil {
 		form.SetBackground(solidBrush(base100))
 	}
@@ -106,10 +230,6 @@ func solidBrush(c walk.Color) *walk.SolidColorBrush {
 // darkenWidget sets the light text and dark fill walk would take from the
 // system colors.
 func darkenWidget(w walk.Window) {
-	type colored interface {
-		TextColor() walk.Color
-		SetTextColor(walk.Color)
-	}
 	switch w.(type) {
 	case *walk.TabPage:
 		w.SetBackground(solidBrush(base100)) // walk paints pages with the light tab theme
@@ -174,9 +294,7 @@ func darkenChild(hwnd win.HWND, _ uintptr) uintptr {
 		win.SendMessage(hwnd, win.TVM_SETBKCOLOR, 0, uintptr(base100))
 		win.SendMessage(hwnd, win.TVM_SETTEXTCOLOR, 0, uintptr(contentInk))
 	case "SysTabControl32":
-		// No dark tab theme exists: the parent draws the labels (darkTab).
-		win.SetWindowLong(hwnd, win.GWL_STYLE, int32(style|win.TCS_OWNERDRAWFIXED))
-		win.InvalidateRect(hwnd, nil, true)
+		subclassFrame(hwnd, frameTabs) // no dark tab theme exists
 	case "ScrollBar":
 		setTheme(hwnd, "DarkMode_Explorer", "")
 	}
@@ -189,11 +307,11 @@ const (
 	frameClient               // combo box: outline drawn over the client edge
 	frameNonClient            // edit: outline drawn over the non-client border
 	frameButton               // push button: outline drawn one pixel in
+	frameTabs                 // tab control: tabs and page frame painted here
 )
 
 var (
 	darkFrameProc  = windows.NewCallback(darkFrame)
-	frameBrush     win.HBRUSH
 	primaryButtons = map[win.HWND]bool{} // filled buttons keep no outline
 	procFrameRect  = windows.NewLazySystemDLL("user32.dll").NewProc("FrameRect")
 	procWindowDC   = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowDC")
@@ -202,9 +320,6 @@ var (
 )
 
 func subclassFrame(hwnd win.HWND, kind uintptr) {
-	if frameBrush == 0 {
-		frameBrush = win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(cardLine)})
-	}
 	procSetWindowSubclass.Call(uintptr(hwnd), darkFrameProc, 2, kind)
 	win.RedrawWindow(hwnd, nil, 0, win.RDW_INVALIDATE|win.RDW_FRAME|win.RDW_ERASE)
 }
@@ -213,18 +328,36 @@ func subclassFrame(hwnd win.HWND, kind uintptr) {
 // the folder-pair card border.
 func darkFrame(hwnd, msg, wParam, lParam, _, kind uintptr) uintptr {
 	h := win.HWND(hwnd)
+	if !darkTheme { // switched to light while running
+		if uint32(msg) == win.WM_NCDESTROY {
+			delete(primaryButtons, h)
+		}
+		result, _, _ := procDefSubclassProc.Call(hwnd, msg, wParam, lParam)
+		return result
+	}
+	var paint func(win.HWND, win.HDC) // controls painted here in full
+	switch kind {
+	case frameGroup:
+		paint = paintGroup
+	case frameTabs:
+		paint = paintTabs
+	}
 	switch uint32(msg) {
 	case win.WM_PAINT:
-		if kind == frameGroup {
+		if paint != nil {
 			var ps win.PAINTSTRUCT
-			paintGroup(h, win.BeginPaint(h, &ps))
+			paint(h, win.BeginPaint(h, &ps))
 			win.EndPaint(h, &ps)
 			return 0
 		}
 	case win.WM_PRINTCLIENT:
-		if kind == frameGroup {
-			paintGroup(h, win.HDC(wParam))
+		if paint != nil {
+			paint(h, win.HDC(wParam))
 			return 0
+		}
+	case win.WM_ERASEBKGND:
+		if kind == frameTabs {
+			return 1
 		}
 	}
 	result, _, _ := procDefSubclassProc.Call(hwnd, msg, wParam, lParam)
@@ -236,13 +369,13 @@ func darkFrame(hwnd, msg, wParam, lParam, _, kind uintptr) uintptr {
 		win.WM_LBUTTONUP, win.WM_CAPTURECHANGED:
 		switch {
 		case kind == frameClient:
-			outlineWindow(h, 0, frameBrush, 0)
+			outlineWindow(h, 0, colorBrush(cardLine), 0)
 		case kind == frameButton && !primaryButtons[h]:
 			outlineButton(h)
 		}
 	case win.WM_NCPAINT:
 		if kind == frameNonClient {
-			outlineWindow(h, 0, frameBrush, darkBrush)
+			outlineWindow(h, 0, colorBrush(cardLine), colorBrush(base100))
 		}
 	case win.WM_NCDESTROY:
 		delete(primaryButtons, h)
@@ -266,7 +399,7 @@ func outlineButton(hwnd win.HWND) {
 		return
 	}
 	rect := win.RECT{Right: bounds.Right - bounds.Left, Bottom: bounds.Bottom - bounds.Top}
-	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(frameBrush))
+	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(colorBrush(cardLine)))
 	brush := win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(face)})
 	defer win.DeleteObject(win.HGDIOBJ(brush))
 	for range 2 { // the edge, then its rounded corners
@@ -313,13 +446,13 @@ func paintGroup(hwnd win.HWND, dc win.HDC) {
 		size.CY = line.CY
 	}
 	frame := win.RECT{Left: rect.Left, Top: rect.Top + size.CY/2, Right: rect.Right, Bottom: rect.Bottom}
-	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&frame)), uintptr(frameBrush))
+	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&frame)), uintptr(colorBrush(cardLine)))
 	if length == 0 {
 		return
 	}
 	pad := size.CY / 4
 	label := win.RECT{Left: rect.Left + 2*pad, Top: rect.Top, Right: rect.Left + 4*pad + size.CX, Bottom: rect.Top + size.CY}
-	procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&label)), uintptr(darkBrush))
+	procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&label)), uintptr(colorBrush(base100)))
 	win.SetBkMode(dc, win.TRANSPARENT)
 	win.SetTextColor(dc, win.COLORREF(contentInk))
 	if !win.IsWindowEnabled(hwnd) {
@@ -328,31 +461,43 @@ func paintGroup(hwnd win.HWND, dc win.HDC) {
 	win.TextOut(dc, label.Left+pad, label.Top, &title[0], length)
 }
 
-const odtTab = 101 // ODT_TAB
-
-var (
-	tabBrush win.HBRUSH // fill of the tabs that are not selected
-)
-
-// darkTab draws one owner-drawn tab label: the selected tab in the page
-// color, the others in the canvas color.
-func darkTab(item *win.DRAWITEMSTRUCT) {
-	if tabBrush == 0 {
-		tabBrush = win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(base200)})
+// paintTabs draws a whole tab control: the tabs and the page frame in the
+// card border color, the selected tab open into the page. The pages are
+// child windows and paint themselves.
+func paintTabs(hwnd win.HWND, dc win.HDC) {
+	var client win.RECT
+	win.GetClientRect(hwnd, &client)
+	procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&client)), uintptr(colorBrush(base100)))
+	old := win.SelectObject(dc, win.HGDIOBJ(win.SendMessage(hwnd, win.WM_GETFONT, 0, 0)))
+	defer win.SelectObject(dc, old)
+	win.SetBkMode(dc, win.TRANSPARENT)
+	count := int(win.SendMessage(hwnd, win.TCM_GETITEMCOUNT, 0, 0))
+	selected := int(int32(win.SendMessage(hwnd, win.TCM_GETCURSEL, 0, 0)))
+	page := client
+	var open win.RECT
+	for i := range count {
+		var rect win.RECT
+		win.SendMessage(hwnd, win.TCM_GETITEMRECT, uintptr(i), uintptr(unsafe.Pointer(&rect)))
+		page.Top = max(page.Top, rect.Bottom)
+		fill, ink := colorBrush(base200), mutedText
+		if i == selected {
+			fill, ink = colorBrush(base100), contentInk
+			rect.Top -= 2
+			open = rect
+		}
+		procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(fill))
+		procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(colorBrush(cardLine)))
+		buf := make([]uint16, 128)
+		tab := win.TCITEM{Mask: win.TCIF_TEXT, PszText: &buf[0], CchTextMax: int32(len(buf))}
+		win.SendMessage(hwnd, win.TCM_GETITEM, uintptr(i), uintptr(unsafe.Pointer(&tab)))
+		win.SetTextColor(dc, win.COLORREF(ink))
+		win.DrawTextEx(dc, &buf[0], -1, &rect, win.DT_CENTER|win.DT_VCENTER|win.DT_SINGLELINE|win.DT_NOPREFIX, nil)
 	}
-	selected := int32(win.SendMessage(item.HwndItem, win.TCM_GETCURSEL, 0, 0)) == item.ItemID
-	fill, ink := tabBrush, mutedText
-	if selected {
-		fill, ink = darkBrush, contentInk
+	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&page)), uintptr(colorBrush(cardLine)))
+	if open.Right > open.Left { // join the selected tab to its page
+		gap := win.RECT{Left: open.Left + 1, Top: page.Top, Right: open.Right - 1, Bottom: page.Top + 1}
+		procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&gap)), uintptr(colorBrush(base100)))
 	}
-	procFillRect.Call(uintptr(item.HDC), uintptr(unsafe.Pointer(&item.RcItem)), uintptr(fill))
-	buf := make([]uint16, 128)
-	tab := win.TCITEM{Mask: win.TCIF_TEXT, PszText: &buf[0], CchTextMax: int32(len(buf))}
-	win.SendMessage(item.HwndItem, win.TCM_GETITEM, uintptr(item.ItemID), uintptr(unsafe.Pointer(&tab)))
-	win.SetBkMode(item.HDC, win.TRANSPARENT)
-	win.SetTextColor(item.HDC, win.COLORREF(ink))
-	rect := item.RcItem
-	win.DrawTextEx(item.HDC, &buf[0], -1, &rect, win.DT_CENTER|win.DT_VCENTER|win.DT_SINGLELINE|win.DT_NOPREFIX, nil)
 }
 
 func className(hwnd win.HWND) string {
@@ -383,21 +528,18 @@ func subclassDark(hwnd win.HWND) {
 // buttons and combo box parts walk leaves alone.
 func darkSubclass(hwnd, msg, wParam, lParam, _, _ uintptr) uintptr {
 	result, _, _ := procDefSubclassProc.Call(hwnd, msg, wParam, lParam)
+	if !darkTheme && uint32(msg) != win.WM_NCDESTROY {
+		return result
+	}
 	switch uint32(msg) {
 	case win.WM_NCDESTROY:
 		delete(darkSubclassed, win.HWND(hwnd))
-	case win.WM_DRAWITEM:
-		// lParam points to the DRAWITEMSTRUCT.
-		if item := *(**win.DRAWITEMSTRUCT)(unsafe.Pointer(&lParam)); item.CtlType == odtTab {
-			darkTab(item)
-			return 1
-		}
 	case win.WM_CTLCOLORSTATIC, win.WM_CTLCOLORBTN:
 		if className(win.HWND(lParam)) == "Button" {
 			win.SetTextColor(win.HDC(wParam), win.COLORREF(contentInk))
 			if result == 0 {
 				win.SetBkColor(win.HDC(wParam), win.COLORREF(base100))
-				result = uintptr(darkBrush)
+				result = uintptr(colorBrush(base100))
 			}
 		}
 	case win.WM_CTLCOLOREDIT, win.WM_CTLCOLORLISTBOX:
@@ -405,7 +547,7 @@ func darkSubclass(hwnd, msg, wParam, lParam, _, _ uintptr) uintptr {
 		if result == 0 || className(child) == "ComboLBox" || className(win.GetParent(child)) == "ComboBox" {
 			win.SetTextColor(win.HDC(wParam), win.COLORREF(contentInk))
 			win.SetBkColor(win.HDC(wParam), win.COLORREF(base100))
-			result = uintptr(darkBrush)
+			result = uintptr(colorBrush(base100))
 		}
 	}
 	return result
