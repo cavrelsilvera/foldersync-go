@@ -107,7 +107,7 @@ type pairEditor struct {
 	keys                                     []string
 	job                                      uiJob
 	profiles                                 []core.ConnectionSummary
-	fonts                                    struct{ caption, strong, arrow, small *walk.Font }
+	fonts                                    struct{ caption, strong, small *walk.Font }
 }
 
 func (d *desktop) editPair(pair config.Pair) {
@@ -169,7 +169,6 @@ func (p *pairEditor) create() error {
 	p.fonts.caption, _ = walk.NewFont(uiFamily, 8, 0)
 	p.fonts.small, _ = walk.NewFont(uiFamily, 8, 0)
 	p.fonts.strong, _ = walk.NewFont(uiSemibold, 10, 0)
-	p.fonts.arrow, _ = walk.NewFont(uiFamily, 14, 0)
 	primaryButton(p.save)
 	p.tree.attach()
 	p.loadConnections(p.original.ConnectionID, p.original.Protocol())
@@ -384,9 +383,8 @@ func (p *pairEditor) paintRoute(canvas *walk.Canvas, _ walk.Rectangle) error {
 	p.paintRouteBox(canvas, left, "This computer", localPath, dpi)
 	p.paintRouteBox(canvas, right, server, remoteDir, dpi)
 	direction := max(0, p.direction.CurrentIndex())
-	arrow := []string{"▶", "◀", "◀▶"}[direction]
 	mid := walk.Rectangle{X: left.X + left.Width, Y: y, Width: right.X - left.X - left.Width, Height: boxH}
-	drawText(canvas, arrow, p.fonts.arrow, treeBlue, walk.Rectangle{X: mid.X, Y: mid.Y, Width: mid.Width, Height: boxH * 3 / 5}, walk.TextCenter|walk.TextVCenter)
+	drawDirection(canvas, walk.Rectangle{X: mid.X, Y: mid.Y, Width: mid.Width, Height: boxH * 3 / 5}, directions[direction], treeBlue, dpi)
 	drawText(canvas, directionLabels[direction], p.fonts.caption, mutedText, walk.Rectangle{X: mid.X, Y: mid.Y + boxH*3/5, Width: mid.Width, Height: boxH * 2 / 5}, walk.TextCenter|walk.TextTop)
 	return nil
 }
