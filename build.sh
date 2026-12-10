@@ -10,4 +10,5 @@ export CGO_ENABLED=0
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui" -o dist/foldersync.exe .
 sh scripts/sign.sh dist/foldersync.exe
 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/foldersync .
+cp internal/notices/THIRD_PARTY_NOTICES.txt dist/THIRD_PARTY_NOTICES.txt
 echo "Built dist/foldersync.exe and dist/foldersync."

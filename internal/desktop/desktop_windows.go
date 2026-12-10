@@ -249,6 +249,7 @@ func (d *desktop) settingsPage() ui.TabPage {
 			ui.PushButton{Text: "Save retention", Font: primaryFont, OnClicked: d.saveLogKeep},
 			ui.HSpacer{},
 		}},
+		d.aboutGroup(),
 		ui.Label{AssignTo: &d.settingsStatus, NoPrefix: true},
 		ui.VSpacer{},
 	}}

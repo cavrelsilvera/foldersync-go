@@ -320,3 +320,16 @@ or similar tools on `foldersync.exe`; EDR products flag packed Go binaries.
 
 Run `foldersync diag` to troubleshoot the saved server connection. A different
 URL supplied to the command is tested without sending the saved credentials.
+
+## Third-party notices
+
+The Windows app uses the Inter typeface by Rasmus Andersson
+(https://rsms.me/inter), version 4.1, under the SIL Open Font License 1.1. Its
+Regular and SemiBold files are built into `foldersync.exe` and registered for
+FolderSync's own windows only; nothing is installed. If Windows refuses them,
+the app uses Segoe UI.
+
+`internal/notices/THIRD_PARTY_NOTICES.txt` holds the full licences of Inter, the
+Go runtime and the Go modules in the builds. The build copies it next to the
+executables, and Settings > About > Third-party notices shows it in the app.
+When a module is added or updated, refresh that file.

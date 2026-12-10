@@ -19,7 +19,8 @@ try {
     $env:GOOS = "linux"
     go build -trimpath -o dist\foldersync .
     if ($LASTEXITCODE -ne 0) { throw "Linux build failed." }
-    Write-Host "Built dist\foldersync.exe and dist\foldersync."
+    Copy-Item internal\notices\THIRD_PARTY_NOTICES.txt dist\THIRD_PARTY_NOTICES.txt
+    Write-Host "Built dist\foldersync.exe, dist\foldersync and dist\THIRD_PARTY_NOTICES.txt."
 } finally {
     Pop-Location
     foreach ($name in $savedBuildEnv.Keys) {
