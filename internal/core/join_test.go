@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -144,6 +145,77 @@ func TestFilesThatJoinARunningSyncUploadSideBySide(t *testing.T) {
 	close(release)
 	res := <-done
 	if res.err != nil || res.sum.Errors != 0 || res.sum.Uploaded != 4 {
+		t.Fatalf("run: %+v, %v", res.sum, res.err)
+	}
+}
+
+// A pair on Automatic sends small files several at once. Large files start
+// one at a time, because nothing has shown yet that a second one helps.
+func TestAutomaticRunsSmallFilesTogetherAndLargeFilesInTurn(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	remoteRoot := t.TempDir()
+	files := openTestRoot(t, remoteRoot)
+	release := make(chan struct{})
+	address, fingerprint, _ := startTestSFTPWithHandlers(t, remoteRoot, func(h *sftp.Handlers, _ net.Conn) {
+		h.FilePut = hookedSFTPWriter{files, func(int) error {
+			<-release
+			return nil
+		}}
+	})
+	client, err := sshfs.New(ctx, address, "test", "pass", fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	writeLargeFiles(t, e, 1)
+	pair := config.Pair{ID: "auto", Name: "auto", Local: e.local, Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirUpload}
+	join := make(chan struct{}, 1)
+	var monitor transferMonitor
+	type result struct {
+		sum Summary
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		sum, err := syncPairWithOptions(ctx, pair, "auto-test", client, e.db, manualSync, func(string, string) {}, &monitor, runOptions{join: join})
+		done <- result{sum, err}
+	}()
+	active := func() int {
+		n := 0
+		for _, v := range monitor.snapshot() {
+			if !v.Queued && v.Finished.IsZero() {
+				n++
+			}
+		}
+		return n
+	}
+	wait := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if active() >= want {
+				return
+			}
+		}
+		close(release)
+		t.Fatalf("%d uploads ran at once, want %d", active(), want)
+	}
+	wait(1)
+	for i := range 5 {
+		e.write(e.locPath(fmt.Sprintf("small-%d.txt", i)), "small")
+	}
+	join <- struct{}{}
+	wait(6) // the large file and five small ones
+	e.write(e.locPath("large-2.bin"), string(bytes.Repeat([]byte{'z'}, 2*sshfs.PipelineThreshold)))
+	join <- struct{}{}
+	time.Sleep(300 * time.Millisecond)
+	if n := active(); n != 6 {
+		t.Errorf("%d uploads ran at once, want 6: the second large file waits its turn", n)
+	}
+	close(release)
+	res := <-done
+	if res.err != nil || res.sum.Errors != 0 || res.sum.Uploaded != 7 {
 		t.Fatalf("run: %+v, %v", res.sum, res.err)
 	}
 }

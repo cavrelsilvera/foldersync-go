@@ -206,6 +206,8 @@ type run struct {
 	abandoned      []string            // server partials to delete at the end of the run
 	join           joinState           // local files that joined the running sync
 	done           chan struct{}       // closed when the run ends
+	lanes          [2]*lane            // automatic large-file slots: downloads, uploads
+	moved          [2]atomic.Int64     // bytes moved: downloads, uploads
 	delivered      map[string]delivery // files transferred and recorded this run, for Move source
 }
 
@@ -438,13 +440,18 @@ func (r *run) execute() error {
 	r.transfers.beginRun(r.pair.ID, planned)
 	r.openJoin(files, rs.items, state, blocked)
 
-	if r.resume != nil && r.pair.UploadLimit() > 1 {
+	if r.resume != nil && r.pair.UploadAuto() {
+		files = r.autoBatch(files, true, func(a fileAction) bool { return a.k == kUpload }, true)
+	} else if r.resume != nil && r.pair.UploadLimit() > 1 {
 		files = r.transferBatch(files, r.pair.UploadLimit(), func(a fileAction) bool { return a.k == kUpload }, true)
 	}
-	if r.resume != nil && r.pair.DownloadLimit() > 1 {
-		files = r.transferBatch(files, r.pair.DownloadLimit(), func(a fileAction) bool {
-			return a.k == kDownload && r.independentDownload(a, ls.linkDirs)
-		}, false)
+	independent := func(a fileAction) bool {
+		return a.k == kDownload && r.independentDownload(a, ls.linkDirs)
+	}
+	if r.resume != nil && r.pair.DownloadAuto() {
+		files = r.autoBatch(files, false, independent, false)
+	} else if r.resume != nil && r.pair.DownloadLimit() > 1 {
+		files = r.transferBatch(files, r.pair.DownloadLimit(), independent, false)
 	}
 	for _, a := range files {
 		if err := r.ctx.Err(); err != nil {
@@ -503,11 +510,28 @@ func (r *run) transferBatch(files []fileAction, limit int, include func(fileActi
 		}
 	}
 	close(jobs)
-	count := min(limit, len(jobs))
-	if joined {
-		count = limit
-	}
 	var workers sync.WaitGroup
+	r.startWorkers(&workers, jobs, limit, joined, nil, nil)
+	workers.Wait()
+	return rest
+}
+
+// startWorkers runs count workers on jobs. With joined set they stay for
+// uploads that join the run and that take accepts. A gate holds each file
+// until its lane has a free slot.
+func (r *run) startWorkers(workers *sync.WaitGroup, jobs chan fileAction, count int, joined bool, take func(fileAction) bool, gate *lane) {
+	if !joined {
+		count = min(count, len(jobs))
+	}
+	apply := func(a fileAction) {
+		if gate != nil {
+			if !gate.enter(r.ctx) {
+				return
+			}
+			defer gate.leave()
+		}
+		r.applyFile(a)
+	}
 	for range count {
 		r.workerBusy(1)
 		workers.Go(func() {
@@ -515,23 +539,21 @@ func (r *run) transferBatch(files []fileAction, limit int, include func(fileActi
 				if r.ctx.Err() != nil {
 					break
 				}
-				r.applyFile(a)
+				apply(a)
 			}
 			if !joined {
 				r.workerBusy(-1)
 				return
 			}
 			for {
-				a, ok := r.awaitJoined()
+				a, ok := r.awaitJoined(take)
 				if !ok {
 					return
 				}
-				r.applyFile(a)
+				apply(a)
 			}
 		})
 	}
-	workers.Wait()
-	return rest
 }
 
 // errChangedDuringUpload means the source was still being written while it uploaded.

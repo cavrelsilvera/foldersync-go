@@ -44,8 +44,8 @@ func TestPairEditorSavesIndependentSFTPLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.dialog.Dispose()
-	if p.uploadFiles.CurrentIndex() != 3 || p.downloadFiles.CurrentIndex() != 0 {
-		t.Fatal("the saved upload limit and default download limit were not loaded")
+	if p.uploadFiles.CurrentIndex() != 4 || p.downloadFiles.CurrentIndex() != 0 {
+		t.Fatal("the saved upload limit and the Automatic download default were not loaded")
 	}
 	if !p.uploadFiles.Enabled() || !p.downloadFiles.Enabled() {
 		t.Fatal("both limits should be available for two-way SFTP")
@@ -60,7 +60,7 @@ func TestPairEditorSavesIndependentSFTPLimits(t *testing.T) {
 		t.Fatal("upload-only SFTP should explain why the download limit is disabled")
 	}
 	p.direction.SetCurrentIndex(2)
-	p.downloadFiles.SetCurrentIndex(11)
+	p.downloadFiles.SetCurrentIndex(12)
 	p.dialog.Starting().Attach(p.prepareSave)
 	p.dialog.FormBase.Run()
 	got := app.Config().Pairs[0]

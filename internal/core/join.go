@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -111,16 +112,17 @@ func (r *run) workerBusy(change int) {
 // joined the run. While another worker is still busy it waits, because a
 // file can join until that worker ends. It reports false when no file is
 // queued and no worker is busy, or when the run stops.
-func (r *run) awaitJoined() (fileAction, bool) {
+func (r *run) awaitJoined(take func(fileAction) bool) (fileAction, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.join.busy--
 	for {
-		if r.ctx.Err() == nil && len(r.join.queue) > 0 {
-			a := r.join.queue[0]
-			r.join.queue = r.join.queue[1:]
-			r.join.busy++
-			return a, true
+		for i, a := range r.join.queue {
+			if r.ctx.Err() == nil && (take == nil || take(a)) {
+				r.join.queue = slices.Delete(r.join.queue, i, i+1)
+				r.join.busy++
+				return a, true
+			}
 		}
 		if r.join.busy == 0 || r.join.wake == nil || r.ctx.Err() != nil {
 			if r.join.wake != nil {
@@ -145,6 +147,10 @@ func (r *run) drainJoined() {
 		r.mu.Unlock()
 		if len(batch) == 0 {
 			break
+		}
+		if r.resume != nil && r.pair.UploadAuto() {
+			r.autoBatch(batch, true, func(fileAction) bool { return true }, true)
+			continue
 		}
 		if r.resume != nil && r.pair.UploadLimit() > 1 {
 			r.transferBatch(batch, r.pair.UploadLimit(), func(fileAction) bool { return true }, true)

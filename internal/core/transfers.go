@@ -40,6 +40,15 @@ type transferProgress struct {
 	view    TransferView
 	bytes   atomic.Int64
 	resumed atomic.Int64
+	moved   *atomic.Int64 // bytes the run moved in this direction, when counted
+}
+
+// add counts bytes that just moved.
+func (p *transferProgress) add(n int64) {
+	p.bytes.Add(n)
+	if p.moved != nil {
+		p.moved.Add(n)
+	}
 }
 
 // errAlreadyTransferring stops a second transfer of a file that is still
@@ -85,7 +94,9 @@ func (p *transferProgress) resumedAt() int64 {
 
 func (p *transferProgress) setBytes(total int64) {
 	if p != nil {
-		p.bytes.Store(total)
+		if old := p.bytes.Swap(total); p.moved != nil && total > old {
+			p.moved.Add(total - old)
+		}
 	}
 }
 
@@ -149,7 +160,7 @@ type downloadProgressWriter struct {
 
 func (w downloadProgressWriter) Write(buf []byte) (int, error) {
 	n, err := w.Writer.Write(buf)
-	w.progress.bytes.Add(int64(n))
+	w.progress.add(int64(n))
 	return n, err
 }
 
@@ -160,7 +171,7 @@ type uploadProgressReader struct {
 
 func (r uploadProgressReader) Read(buf []byte) (int, error) {
 	n, err := r.Reader.Read(buf)
-	r.progress.bytes.Add(int64(n))
+	r.progress.add(int64(n))
 	return n, err
 }
 
@@ -170,6 +181,7 @@ func (r *run) beginTransfer(rel string, upload bool, size int64) (*transferProgr
 		Upload: upload, Size: size,
 	})
 	if p != nil {
+		p.moved = r.movedBytes(upload)
 		verb := "downloading"
 		if upload {
 			verb = "uploading"
