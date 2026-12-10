@@ -51,6 +51,17 @@ func formatRate(bytes int64, d time.Duration) string {
 	return FormatSize(int64(float64(bytes)/d.Seconds())) + "/s"
 }
 
+// AverageSpeed is the bytes per second a finished transfer sent. ok is false
+// for failed, stopped and empty transfers and for ones too short to measure.
+func (v TransferView) AverageSpeed() (speed int64, ok bool) {
+	d := v.Finished.Sub(v.Started)
+	sent := v.Size - min(max(v.ResumeBytes, 0), v.Size)
+	if v.Finished.IsZero() || v.Error != "" || v.Stopped || sent <= 0 || d < minRateTime {
+		return 0, false
+	}
+	return int64(float64(sent) / d.Seconds()), true
+}
+
 // transferStats describes one finished file: the bytes this attempt sent,
 // the time it took and the average speed. resumed is where the attempt
 // started in a file of size bytes.

@@ -127,3 +127,29 @@ func TestTransferOverviewSummarizesSpeedAndTimeLeft(t *testing.T) {
 		t.Fatal("wrong transfer tone")
 	}
 }
+
+func TestFinishedTransferRowsShowAverageSpeed(t *testing.T) {
+	now := time.Now()
+	done := core.TransferView{ID: 1, File: "big.7z", Upload: true, Started: now.Add(-4 * time.Second), Finished: now,
+		Size: 20 << 20, Bytes: 20 << 20}
+	resumed := done
+	resumed.ID, resumed.ResumeBytes = 2, 12<<20
+	failed := done
+	failed.ID, failed.Error = 3, "connection lost"
+	stopped := failed
+	stopped.ID, stopped.Stopped = 4, true
+	empty := done
+	empty.ID, empty.Size, empty.Bytes = 5, 0, 0
+	quick := done
+	quick.ID, quick.Started = 6, now.Add(-10*time.Millisecond)
+	rows := recentTransferRows([]core.TransferView{done, resumed, failed, stopped, empty, quick}, now)
+	want := []string{"5.0 MiB/s", "2.0 MiB/s", "—", "—", "—", "—"}
+	for i, row := range rows {
+		if got := row.cells[transferSpeedColumn]; got != want[i] {
+			t.Errorf("row %d speed = %q, want %q", i+1, got, want[i])
+		}
+	}
+	if got := rows[0].cells; got[transferSizeColumn] != "20.0 MiB" || got[transferStatusColumn] != "✓ Uploaded" {
+		t.Errorf("finished row cells: %q", got)
+	}
+}

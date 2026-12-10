@@ -408,7 +408,8 @@ func recentTransferRows(views []core.TransferView, now time.Time) []transferRow 
 	var rows []transferRow
 	for _, view := range views {
 		if !view.Finished.IsZero() {
-			rows = append(rows, fileTransferRow(view, 0, false, now))
+			speed, measured := view.AverageSpeed()
+			rows = append(rows, fileTransferRow(view, speed, measured, now))
 		}
 	}
 	return rows
