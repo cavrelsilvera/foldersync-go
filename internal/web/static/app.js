@@ -409,6 +409,35 @@ function pairVisibility() {
   const once = $('pUploadOnce');
   once.hidden = once.disabled = direction !== 'upload';
   if (once.disabled && $('pMode').value === once.value) $('pMode').value = 'copy';
+  moveVisibility();
+}
+
+// Move source is offered only for one-way Copy or Upload each version once.
+function moveVisibility() {
+  const direction = $('pDirection').value;
+  const allowed = direction !== 'two-way' && $('pMode').value !== 'mirror';
+  $('pMoveText').textContent = direction === 'download'
+    ? 'After a file is downloaded and verified on this computer, move the server copy to .fsync-trash'
+    : 'After a file is uploaded and verified on the server, move the local copy to .fsync-trash';
+  if (!allowed) $('pMove').checked = false;
+  if (!$('pMove').checked) $('pMovePermanent').checked = false;
+  $('pMove').disabled = !allowed;
+  $('pMovePermanent').disabled = !allowed || !$('pMove').checked;
+  $('pMoveNote').hidden = allowed;
+  $('pTrashNote').hidden = !$('pMove').checked || $('pMovePermanent').checked;
+}
+
+function moveChanged() {
+  if ($('pMove').checked && !editing?.moveSource) {
+    const side = $('pDirection').value === 'download' ? 'the server' : 'this computer';
+    if (!confirm('Each file this pair transfers from now on is removed from ' + side +
+        ' once its copy is checked on the other side. It goes to the .fsync-trash folder there unless you also choose to delete permanently.\n\n' +
+        'Files that are already on both sides, files that fail, and files that change during the transfer stay where they are.')) {
+      $('pMove').checked = false;
+    }
+    if ($('pMove').checked && Number($('pTrashDays').value) === 0) $('pTrashDays').value = 7;
+  }
+  moveVisibility();
 }
 
 function pairConnections(id) {
@@ -437,6 +466,9 @@ function openPair(p) {
   $('pHard').checked = p ? p.preserveHardlinks : false;
   $('pSubfolders').checked = !p?.skipSubfolders;
   $('pSystem').checked = !p?.syncTempFiles;
+  $('pMove').checked = !!p?.moveSource;
+  $('pMovePermanent').checked = !!p?.deleteSourcePermanently;
+  $('pTrashDays').value = p?.trashDays || 0;
   $('pInclude').value = (p?.include || []).join('\n');
   $('pIgnore').value = (p?.ignore || []).join('\n');
   checkFilters();
@@ -458,6 +490,8 @@ async function savePair(ev) {
     direction: $('pDirection').value, oneWayMode: $('pMode').value, conflict: $('pConflict').value,
     followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
     skipSubfolders: !$('pSubfolders').checked, syncTempFiles: !$('pSystem').checked,
+    moveSource: $('pMove').checked, deleteSourcePermanently: $('pMove').checked && $('pMovePermanent').checked,
+    trashDays: Math.max(0, Math.round(Number($('pTrashDays').value) || 0)),
     include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value) };
   if (!checkFilters()) return;
   if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&
@@ -585,6 +619,9 @@ $('syncAll').onclick = () => act('sync-all', {});
 $('pairCancel').onclick = () => $('pairDlg').close();
 $('pairForm').addEventListener('submit', savePair);
 $('pDirection').onchange = pairVisibility;
+$('pMode').onchange = moveVisibility;
+$('pMove').onchange = moveChanged;
+$('pMovePermanent').onchange = moveVisibility;
 $('pTransport').onchange = () => pairConnections('');
 $('pLocalBrowse').onclick = () => openBrowse('local');
 $('pRemoteBrowse').onclick = () => openBrowse('remote');

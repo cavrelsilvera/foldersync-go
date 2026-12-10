@@ -52,6 +52,10 @@ type pairEditor struct {
 	includeBox, ignoreBox                                           *walk.TextEdit
 	subfolders                                                      *walk.CheckBox
 	systemFiles                                                     *walk.CheckBox
+	moveSource, deleteSource                                        *walk.CheckBox
+	moveSourceNote                                                  *walk.Label
+	trashNote                                                       *walk.Label
+	trashDays                                                       *walk.NumberEdit
 	includeNote, ignoreNote                                         *walk.Label
 	filterError                                                     bool
 	tabs                                                            *walk.TabWidget
@@ -107,6 +111,7 @@ func (p *pairEditor) create() error {
 		p.transport.SetCurrentIndex(2)
 	}
 	p.loadConnections(p.original.ConnectionID)
+	p.showTrashSize()
 	p.direction.SetCurrentIndex(max(0, slices.Index(directions, p.original.Direction)))
 	p.mode.SetCurrentIndex(max(0, slices.Index(oneWayModes, p.original.OneWayMode)))
 	p.conflict.SetCurrentIndex(max(0, slices.Index(conflictModes, p.original.Conflict)))
@@ -153,6 +158,7 @@ func (p *pairEditor) syncPage() ui.TabPage {
 			ui.ComboBox{AssignTo: &p.conflict, Model: conflictLabels, Row: 2, Column: 1, OnCurrentIndexChanged: p.updateRuleHelp},
 			ui.Label{AssignTo: &p.modeHint, Row: 3, ColumnSpan: 2, NoPrefix: true},
 		}},
+		p.moveSourceGroup(),
 		pairOptionsGroup("Automatic sync",
 			ui.CheckBox{AssignTo: &p.autoSync, Text: "Automatically sync while FolderSync is open", Alignment: ui.AlignHNearVCenter,
 				Checked: p.original.AutoSync, OnCheckedChanged: p.updateControls, ToolTipText: "Start syncing when FolderSync opens, sync local changes a few seconds after they settle, and check the server on the interval below."},
@@ -280,6 +286,7 @@ func (p *pairEditor) updateRuleHelp() {
 		hint = conflictTips[conflict]
 	}
 	p.modeHint.SetText(hint)
+	p.updateMoveSource()
 }
 
 func (p *pairEditor) prepareSave() {
@@ -310,6 +317,9 @@ func (p *pairEditor) prepareSave() {
 	pair.Include, pair.Ignore = config.FilterLines(p.includeBox.Text()), config.FilterLines(p.ignoreBox.Text())
 	pair.SkipSubfolders = !p.subfolders.Checked()
 	pair.SyncTempFiles = !p.systemFiles.Checked()
+	pair.MoveSource = p.moveSource.Checked() && p.moveSourceAllowed()
+	pair.DeleteSourcePermanently = pair.MoveSource && p.deleteSource.Checked()
+	pair.TrashDays = int(p.trashDays.Value())
 	if pair.Disabled && !p.original.Disabled && p.owner.busy(pair.ID) && !confirmDisable(p.dialog, pair.Name) {
 		return
 	}
