@@ -46,7 +46,7 @@ type pairCard struct {
 // pairCardView is everything a card displays, so a refresh can skip cards
 // whose content did not change.
 type pairCardView struct {
-	name, local, remote, arrow string
+	name, local, remote, arrow string // arrow is the pair direction
 	tags                       [6]string
 	state, summary, detail     string
 	stateInk                   walk.Color
@@ -396,7 +396,7 @@ func (card *pairCard) paint(canvas *walk.Canvas, c *pairCards) {
 	}
 	// Line 2: local chip, arrow, remote chip; each chip shrinks with a path ellipsis.
 	y, h = px(28), px(24)
-	arrowWidth := measure(v.arrow, f.name) + px(12)
+	arrowWidth := arrowWidth(dpi) + px(16)
 	pad := px(8)
 	localWidth, remoteWidth := measure(v.local, f.mono)+2*pad, measure(v.remote, f.mono)+2*pad
 	room := right - arrowWidth
@@ -418,7 +418,7 @@ func (card *pairCard) paint(canvas *walk.Canvas, c *pairCards) {
 		return r
 	}
 	card.localChip = chip(0, localWidth, v.local)
-	canvas.DrawTextPixels(v.arrow, f.name, arrowInk, walk.Rectangle{X: localWidth, Y: y, Width: arrowWidth, Height: h}, flags|walk.TextCenter)
+	drawDirection(canvas, walk.Rectangle{X: localWidth, Y: y, Width: arrowWidth, Height: h}, v.arrow, arrowInk, dpi)
 	chip(localWidth+arrowWidth, remoteWidth, fitServerPath(v.remote, remoteWidth-2*pad, func(s string) int { return measure(s, f.mono) }))
 	// Line 3: state in its color, then the last run in muted text.
 	y, h = px(58), px(20)
@@ -449,7 +449,7 @@ func faceWidth(v pairCardView, f cardFonts, measure func(string, *walk.Font) int
 		}
 	}
 	line1 = max(line1, 2*name) // the name gets at most half
-	line2 := measure(v.local, f.mono) + measure(v.remote, f.mono) + 4*px(8) + measure(v.arrow, f.name) + px(12)
+	line2 := measure(v.local, f.mono) + measure(v.remote, f.mono) + 4*px(8) + px(arrowLength) + px(16)
 	line3 := measure(v.state, f.strong)
 	if v.summary != "" {
 		line3 += px(8) + measure(v.summary, f.body)
@@ -492,7 +492,7 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 	if connection != "" {
 		v.remote = connection + "  " + pair.Remote
 	}
-	v.arrow = map[string]string{config.DirTwoWay: "⇄", config.DirUpload: "→", config.DirDownload: "←"}[pair.Direction]
+	v.arrow = pair.Direction
 	v.tags[0] = directionName(pair.Direction)
 	if pair.Direction == config.DirTwoWay {
 		if i := indexOf(conflictModes, pair.Conflict); i >= 0 {
