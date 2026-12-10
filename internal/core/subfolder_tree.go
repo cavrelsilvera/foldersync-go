@@ -75,7 +75,7 @@ func ListSubfolders(p config.Pair, rel string) ([]Subfolder, error) {
 		if rel != "" {
 			crel = rel + "/" + name
 		}
-		out = append(out, folderRow(p, filter, name, crel, link))
+		out = append(out, folderState(p, filter, name, crel, link))
 	}
 	slices.SortFunc(out, func(a, b Subfolder) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return out, nil
@@ -88,7 +88,7 @@ func withoutFolders(p config.Pair) config.Pair {
 	return p
 }
 
-func folderRow(p config.Pair, filter *config.Filter, name, rel string, link bool) Subfolder {
+func folderState(p config.Pair, filter *config.Filter, name, rel string, link bool) Subfolder {
 	row := Subfolder{Name: name, Rel: rel, State: FolderIncluded, Link: link}
 	switch {
 	case ignored(name):
@@ -151,4 +151,97 @@ func FolderSize(ctx context.Context, p config.Pair, rel string, progress func(by
 		progress(size, files)
 	}
 	return size, files, err
+}
+
+// RowStates works out the state of known folder rows again for the pair as
+// it is now edited, without reading the disk. The rows' Name, Rel and Link
+// are kept.
+func RowStates(p config.Pair, rows []Subfolder) ([]Subfolder, error) {
+	filter, err := config.PairFilter(withoutFolders(p))
+	if err != nil {
+		return rows, err
+	}
+	out := make([]Subfolder, len(rows))
+	for i, row := range rows {
+		out[i] = folderState(p, filter, row.Name, row.Rel, row.Link)
+	}
+	return out, nil
+}
+
+// WhyLeftOut explains in a few words why a file at rel (from the pair
+// folder, with /) stays out of the sync, or returns "" when it syncs.
+func WhyLeftOut(p config.Pair, rel string) (string, error) {
+	rel = strings.Trim(strings.ReplaceAll(strings.TrimSpace(rel), `\`, "/"), "/")
+	if rel == "" {
+		return "", nil
+	}
+	filter, err := config.PairFilter(withoutFolders(p))
+	if err != nil {
+		return "", err
+	}
+	parts := strings.Split(rel, "/")
+	for i, name := range parts {
+		if strings.HasPrefix(name, internalPrefix) {
+			return "FolderSync's own file", nil
+		}
+		if ignored(name) {
+			return "always skipped (" + name + ")", nil
+		}
+		if i < len(parts)-1 {
+			folder := strings.Join(parts[:i+1], "/")
+			if config.FolderExcluded(p.ExcludeFolders, folder) {
+				return "folder '" + name + "' is unticked", nil
+			}
+		}
+	}
+	if filter.TopOnly() && len(parts) > 1 {
+		return "Include subfolders is off", nil
+	}
+	for i := len(parts); i > 0; i-- {
+		q := strings.Join(parts[:i], "/")
+		if filter.System(q) {
+			return "temporary file", nil
+		}
+		if line := filter.IgnoredBy(q); line != "" {
+			return "matches Ignore pattern " + line, nil
+		}
+	}
+	if !filter.Included(rel) {
+		return "not in Only include", nil
+	}
+	return "", nil
+}
+
+// ListRemoteSubfolders is ListSubfolders for the server side, used for
+// download-only pairs, whose source is the server.
+func (a *App) ListRemoteSubfolders(ctx context.Context, p config.Pair, rel string) ([]Subfolder, error) {
+	if rel != "" {
+		clean, err := config.CleanFolder(rel)
+		if err != nil {
+			return nil, err
+		}
+		rel = clean
+	}
+	filter, err := config.PairFilter(withoutFolders(p))
+	if err != nil {
+		return nil, err
+	}
+	listing, err := a.BrowseRemoteConnection(ctx, path.Join("/", p.Remote, rel), p.Protocol(), p.ConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Subfolder
+	for _, dir := range listing.Dirs {
+		name := path.Base(dir)
+		if strings.HasPrefix(name, internalPrefix) {
+			continue
+		}
+		crel := name
+		if rel != "" {
+			crel = rel + "/" + name
+		}
+		out = append(out, folderState(p, filter, name, crel, false))
+	}
+	slices.SortFunc(out, func(a, b Subfolder) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out, nil
 }

@@ -112,3 +112,35 @@ func TestFolderSizeCountsAndStops(t *testing.T) {
 		t.Fatal("a folder outside the pair was counted")
 	}
 }
+
+func TestWhyLeftOut(t *testing.T) {
+	p := config.Pair{Include: []string{"*.pdf", "*.log"}, Ignore: []string{"logs", "*.bak"}, ExcludeFolders: []string{"drafts"}}
+	for rel, want := range map[string]string{
+		"report.pdf":           "",
+		`a\b\report.pdf`:       "",
+		"drafts/x.pdf":         "folder 'drafts' is unticked",
+		"logs/today.log":       "matches Ignore pattern logs",
+		"a/old.bak":            "matches Ignore pattern *.bak",
+		"a/copy.TMP":           "temporary file",
+		"@eaDir/x.pdf":         "always skipped (@eaDir)",
+		"notes.txt":            "not in Only include",
+		".fsync-trash/x/a.pdf": "FolderSync's own file",
+		"draftsx/a.pdf":        "",
+	} {
+		if got, err := WhyLeftOut(p, rel); err != nil || got != want {
+			t.Errorf("WhyLeftOut(%q) = %q, %v; want %q", rel, got, err, want)
+		}
+	}
+	p.SkipSubfolders = true
+	if got, _ := WhyLeftOut(p, "a/report.pdf"); got != "Include subfolders is off" {
+		t.Errorf("top only: %q", got)
+	}
+	// RowStates follows an edited exclude list without reading the disk.
+	rows := []Subfolder{{Name: "drafts", Rel: "drafts"}, {Name: "logs", Rel: "logs"}, {Name: "a", Rel: "a"}}
+	p.SkipSubfolders = false
+	p.ExcludeFolders = []string{"a/b"}
+	got, err := RowStates(p, rows)
+	if err != nil || got[0].State != FolderIncluded || got[1].State != FolderByPattern || got[2].State != FolderPartial {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
