@@ -268,8 +268,8 @@ func (p *pairEditor) loadTree() {
 	p.tree.setEnabled(p.subfolders.Checked())
 	if p.treeRemote {
 		p.tree.sizes = false
-		p.tree.source = func(ctx context.Context, rel string) ([]core.Subfolder, error) {
-			return p.owner.app.ListRemoteSubfolders(ctx, p.editedPair(), rel)
+		p.tree.source = func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error) {
+			return p.owner.app.ListRemoteSubfolders(ctx, pair, rel)
 		}
 		root := ""
 		if p.selectedConnection() != "" && strings.TrimSpace(p.remote.Text()) != "" {
@@ -278,8 +278,8 @@ func (p *pairEditor) loadTree() {
 		p.tree.load(root)
 	} else {
 		p.tree.sizes = true
-		p.tree.source = func(ctx context.Context, rel string) ([]core.Subfolder, error) {
-			return core.ListSubfolders(p.editedPair(), rel)
+		p.tree.source = func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error) {
+			return core.ListSubfolders(pair, rel)
 		}
 		p.tree.load(strings.TrimSpace(p.local.Text()))
 	}

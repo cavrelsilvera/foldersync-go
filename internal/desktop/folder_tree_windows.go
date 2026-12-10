@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/lxn/walk"
@@ -46,6 +47,7 @@ type treeNode struct {
 	children []*treeNode
 	size     int64
 	sized    bool
+	capped   bool   // the count stopped early; size is a lower bound
 	failed   string // the folder could not be listed
 }
 
@@ -57,7 +59,7 @@ type folderTree struct {
 	focus   int
 	exclude []string
 	// source lists one level; pair is the pair as edited now.
-	source  func(ctx context.Context, rel string) ([]core.Subfolder, error)
+	source  func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error)
 	pair    func() config.Pair
 	sizes   bool // count sizes (local source only)
 	enabled bool // false while Include subfolders is off
@@ -69,6 +71,10 @@ type folderTree struct {
 	cancel  context.CancelFunc
 	gen     int // bumped on every reload, so late results are dropped
 	mu      sync.Mutex
+	// Size counting, guarded by mu.
+	jobs     []sizeJob
+	counting bool
+	stopWalk context.CancelFunc
 }
 
 func (t *folderTree) widget() ui.CustomWidget {
@@ -122,6 +128,10 @@ func (t *folderTree) load(root string) {
 	t.mu.Lock()
 	t.gen++
 	gen := t.gen
+	t.jobs = nil
+	if t.stopWalk != nil {
+		t.stopWalk()
+	}
 	t.mu.Unlock()
 	t.root, t.roots, t.rows, t.top, t.focus = root, nil, nil, 0, 0
 	t.status = "Loading folders…"
@@ -131,8 +141,9 @@ func (t *folderTree) load(root string) {
 		return
 	}
 	t.refresh()
+	pair := t.pair() // read the controls here, on the UI thread
 	go func() {
-		rows, err := t.source(t.ctx, "")
+		rows, err := t.source(t.ctx, pair, "")
 		t.control.Synchronize(func() {
 			if t.control.IsDisposed() || !t.current(gen) {
 				return
@@ -163,35 +174,86 @@ func (t *folderTree) nodes(rows []core.Subfolder, depth int) []*treeNode {
 	return out
 }
 
-// countSizes counts the folders one after another in the background.
+// A folder's count stops at these, and its size shows as "over" the count
+// so far, so a big drive or a slow share can't keep the disk busy for long.
+const (
+	sizeCountFiles = 200_000
+	sizeCountTime  = 10 * time.Second
+)
+
+type sizeJob struct {
+	gen   int
+	pair  config.Pair
+	nodes []*treeNode
+}
+
+// countSizes queues the folders for counting. One walk runs at a time,
+// across the whole tree; a reload stops the walk that is running.
 func (t *folderTree) countSizes(gen int, nodes []*treeNode) {
-	if !t.sizes {
+	if !t.sizes || len(nodes) == 0 {
 		return
 	}
-	pair := t.pair()
-	rels := make([]string, len(nodes))
-	for i, n := range nodes {
-		rels[i] = n.row.Rel
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.jobs = append(t.jobs, sizeJob{gen: gen, pair: t.pair(), nodes: nodes})
+	if !t.counting {
+		t.counting = true
+		go t.countWorker()
 	}
-	go func() {
-		for i, rel := range rels {
-			size, _, err := core.FolderSize(t.ctx, pair, rel, nil)
-			if err != nil && t.ctx.Err() != nil {
-				return
-			}
-			node := nodes[i]
-			t.control.Synchronize(func() {
-				if t.control.IsDisposed() || !t.current(gen) {
-					return
-				}
-				node.size, node.sized = size, true
-				t.control.Invalidate()
-				if t.changed != nil {
-					t.changed()
-				}
-			})
+}
+
+func (t *folderTree) countWorker() {
+	for {
+		t.mu.Lock()
+		if len(t.jobs) == 0 || t.ctx.Err() != nil {
+			t.counting, t.jobs = false, nil
+			t.mu.Unlock()
+			return
 		}
-	}()
+		job := t.jobs[0]
+		t.jobs = t.jobs[1:]
+		t.mu.Unlock()
+		for _, node := range job.nodes {
+			if !t.current(job.gen) {
+				break
+			}
+			t.countOne(job, node)
+		}
+	}
+}
+
+func (t *folderTree) countOne(job sizeJob, node *treeNode) {
+	ctx, stop := context.WithTimeout(t.ctx, sizeCountTime)
+	defer stop()
+	t.mu.Lock()
+	t.stopWalk = stop
+	stale := t.gen != job.gen
+	t.mu.Unlock()
+	if stale {
+		return
+	}
+	size, _, err := core.FolderSize(ctx, job.pair, node.row.Rel, func(_ int64, files int) {
+		if files >= sizeCountFiles {
+			stop()
+		}
+	})
+	t.mu.Lock()
+	t.stopWalk = nil
+	t.mu.Unlock()
+	if t.ctx.Err() != nil || !t.current(job.gen) {
+		return
+	}
+	capped := err != nil && ctx.Err() != nil
+	t.control.Synchronize(func() {
+		if t.control.IsDisposed() || !t.current(job.gen) {
+			return
+		}
+		node.size, node.sized, node.capped = size, true, capped
+		t.control.Invalidate()
+		if t.changed != nil {
+			t.changed()
+		}
+	})
 }
 
 // toggleOpen expands or folds a row, loading its subfolders the first time.
@@ -205,8 +267,9 @@ func (t *folderTree) toggleOpen(node *treeNode) {
 		t.mu.Lock()
 		gen := t.gen
 		t.mu.Unlock()
+		pair := t.pair()
 		go func() {
-			rows, err := t.source(t.ctx, node.row.Rel)
+			rows, err := t.source(t.ctx, pair, node.row.Rel)
 			t.control.Synchronize(func() {
 				if t.control.IsDisposed() || !t.current(gen) {
 					return
@@ -519,6 +582,9 @@ func (t *folderTree) paintRow(canvas *walk.Canvas, i, dpi int) {
 		size := "counting…"
 		if node.sized {
 			size = core.FormatSize(node.size)
+			if node.capped {
+				size = "over " + size
+			}
 		}
 		drawText(canvas, size, t.fonts.small, mutedText, walk.Rectangle{X: textRight, Y: r.rect.Y, Width: sizeWidth - scalePixels(8, dpi), Height: r.rect.Height}, walk.TextVCenter|walk.TextRight)
 	}
@@ -609,6 +675,7 @@ func strokeBox(canvas *walk.Canvas, r walk.Rectangle, color walk.Color, dpi int)
 // every one is counted. Always-skipped folders are not counted.
 func (t *folderTree) summary() string {
 	total, synced := 0, 0
+	capped := false
 	var size int64
 	known := t.sizes
 	var excludedBelow func([]*treeNode) (int64, bool)
@@ -636,6 +703,7 @@ func (t *folderTree) summary() string {
 		}
 		synced++
 		known = known && n.sized
+		capped = capped || n.capped
 		size += n.size
 		if n.row.State == core.FolderPartial {
 			s, k := excludedBelow(n.children)
@@ -651,7 +719,11 @@ func (t *folderTree) summary() string {
 	}
 	text := fmt.Sprintf("Syncing %d of %d folders", synced, total)
 	if known && synced > 0 {
-		text += " · " + core.FormatSize(max(0, size))
+		over := ""
+		if capped {
+			over = "over "
+		}
+		text += " · " + over + core.FormatSize(max(0, size))
 	}
 	return text
 }
