@@ -20,6 +20,7 @@ func TestPairEditorSavesIndependentSFTPLimits(t *testing.T) {
 	}
 	if err := settings.Update(func(c *config.Config) error {
 		c.SFTP.Address = "nas.example.test:22"
+		c.Server.URL = "https://dav.example.test/"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -50,11 +51,11 @@ func TestPairEditorSavesIndependentSFTPLimits(t *testing.T) {
 	if !p.uploadFiles.Enabled() || !p.downloadFiles.Enabled() {
 		t.Fatal("both limits should be available for two-way SFTP")
 	}
-	p.transport.SetCurrentIndex(0)
+	p.selectProtocol(config.ProtocolWebDAV)
 	if p.uploadFiles.Enabled() || p.downloadFiles.Enabled() || !strings.Contains(p.transferHint.Text(), "WebDAV") {
 		t.Fatal("WebDAV should explain why both transfer limits are disabled")
 	}
-	p.transport.SetCurrentIndex(1)
+	p.selectProtocol(config.ProtocolSFTP)
 	p.direction.SetCurrentIndex(0)
 	if !p.uploadFiles.Enabled() || p.downloadFiles.Enabled() || !strings.Contains(p.transferHint.Text(), "Upload only") {
 		t.Fatal("upload-only SFTP should explain why the download limit is disabled")

@@ -123,7 +123,10 @@ type Pair struct {
 	Include           []string `json:"include,omitempty"`        // only these files when set (wildcards or re:)
 	Ignore            []string `json:"ignore,omitempty"`         // never these files
 	SkipSubfolders    bool     `json:"skipSubfolders,omitempty"` // only files directly in the pair folder
-	SyncTempFiles     bool     `json:"syncTempFiles,omitempty"`  // off "Skip temporary files" (*.tmp, *.temp)
+	// ExcludeFolders are folders left out of the sync: relative paths with /,
+	// no patterns. Missing means none.
+	ExcludeFolders []string `json:"excludeFolders,omitempty"`
+	SyncTempFiles  bool     `json:"syncTempFiles,omitempty"` // off "Skip temporary files" (*.tmp, *.temp)
 	// MoveSource moves the source file to trash after it is transferred and
 	// verified; one-way Copy or Upload each version once only.
 	MoveSource              bool `json:"moveSource,omitempty"`
@@ -195,6 +198,11 @@ func (p *Pair) Normalize() error {
 	if _, err := NewFilter(p.Include, p.Ignore); err != nil {
 		return err
 	}
+	folders, err := normalizeFolders(p.ExcludeFolders)
+	if err != nil {
+		return err
+	}
+	p.ExcludeFolders = folders
 	if !KnownProtocol(p.Protocol()) {
 		return errors.New("unknown transfer protocol")
 	}

@@ -103,3 +103,31 @@ p.small{font-size:.9em;margin:.2em 0 .6em}
 .list button.sel { background: var(--bg); font-weight: 600; }
 .note.err { color: var(--err); }
 textarea { font: 13px ui-monospace, Consolas, monospace; width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--text); margin-top: 4px; }
+
+/* pair form: folder tree, chips, Move options */
+.subpanel { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; margin: 4px 0 10px; }
+.subpanel strong { display: block; margin-bottom: 6px; font-size: 13px; }
+label.inline { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-bottom: 8px; flex-wrap: wrap; }
+label.inline input { width: auto; flex: 0 1 280px; margin-top: 0; }
+label.inline input[type=number] { flex-basis: 80px; }
+.ftree { border: 1px solid var(--line); margin-bottom: 12px; max-height: 300px; overflow-y: auto; background: var(--card); }
+.ftree .fhead { position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); padding: 4px 8px; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftree .frow { display: flex; align-items: center; gap: 6px; height: 22px; padding-right: 8px; font-size: 13px; }
+.ftree .frow .exp { width: 14px; border: 0; background: none; padding: 0; color: var(--muted); font-size: 11px; }
+.ftree .frow input { margin: 0; accent-color: #3b5b8c; }
+.ftree .frow.excluded { background: #f8eef0; color: #a33f55; }
+.ftree .frow.excluded .name, .ftree .frow.byPattern .name { text-decoration: line-through; }
+.ftree .frow.byPattern, .ftree .frow.alwaysSkipped, .ftree.off .frow { color: var(--muted); }
+.ftree .empty { padding: 6px 8px; color: var(--muted); font-size: 13px; }
+.ftree .tag, .chips .tag { font-size: 11px; border: 1px solid currentColor; padding: 0 5px; margin-left: 0; border-radius: 0; line-height: 16px; color: var(--muted); }
+.frow.excluded .tag { color: #a33f55; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.chips .tag { color: #a33f55; background: var(--card); }
+.chip { font-size: 13px; padding: 2px 8px; }
+.chip.ok { background: #e8f5ec; color: #1f7a4d; }
+.chip.out { background: #f8eef0; color: #a33f55; }
+@media (prefers-color-scheme: dark) {
+  .ftree .frow.excluded { background: #3a1f26; color: #f0a5b5; }
+  .frow.excluded .tag, .chips .tag { color: #f0a5b5; }
+  .chip.ok { background: #16321f; color: #7fd6a3; } .chip.out { background: #3a1f26; color: #f0a5b5; }
+}

@@ -20,7 +20,7 @@ import (
 // information (product name, version, OriginalFilename foldersync.exe).
 //go:generate go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 -64 -o foldersync_windows_amd64.syso versioninfo.json
 
-var desktopFont = ui.Font{Family: "Segoe UI", PointSize: 10}
+var desktopFont = ui.Font{Family: uiFamily, PointSize: 10}
 
 const (
 	folderPairsTab = iota
@@ -41,6 +41,7 @@ const (
 type desktop struct {
 	tray          *desktopTray // nil without a notification area
 	closeAction   string       // what the close button does; empty asks
+	editorSize    walk.Size    // pair editor size, at 96 DPI
 	closeChoice   *walk.ComboBox
 	userClose     bool                    // the close button, Alt+F4 or the taskbar asked to close
 	endingSession bool                    // Windows is shutting down or signing out
@@ -248,6 +249,7 @@ func (d *desktop) settingsPage() ui.TabPage {
 			ui.PushButton{Text: "Save retention", Font: primaryFont, OnClicked: d.saveLogKeep},
 			ui.HSpacer{},
 		}},
+		d.aboutGroup(),
 		ui.Label{AssignTo: &d.settingsStatus, NoPrefix: true},
 		ui.VSpacer{},
 	}}

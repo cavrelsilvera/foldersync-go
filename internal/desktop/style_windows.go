@@ -59,19 +59,22 @@ func loadTheme() bool {
 // titleFamily is Segoe UI Variable Display Semibold where Windows has it.
 // GDI lists that instance under a name cut to 31 characters.
 func titleFamily() string {
+	if uiFamily != "Segoe UI" {
+		return uiSemibold
+	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("WINDIR"), "Fonts", "SegUIVar.ttf")); err == nil {
 		return "Segoe UI Variable Display Semib"
 	}
-	return "Segoe UI Semibold"
+	return uiSemibold
 }
 
 // Type and spacing at 96 DPI, on an 8/12/16 pixel rhythm.
 var (
 	pageMargins = ui.Margins{Left: 24, Top: 20, Right: 24, Bottom: 16}
 	titleFont   = ui.Font{Family: titleFamily(), PointSize: 16}
-	primaryFont = ui.Font{Family: "Segoe UI Semibold", PointSize: 10}
-	sectionFont = ui.Font{Family: "Segoe UI Semibold", PointSize: 11}
-	captionFont = ui.Font{Family: "Segoe UI", PointSize: 9}
+	primaryFont = ui.Font{Family: uiSemibold, PointSize: 10}
+	sectionFont = ui.Font{Family: uiSemibold, PointSize: 11}
+	captionFont = ui.Font{Family: uiFamily, PointSize: 9}
 )
 
 // Table row heights at 96 DPI.

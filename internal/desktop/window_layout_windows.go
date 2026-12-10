@@ -33,6 +33,8 @@ type windowLayout struct {
 	TransferSort *transferSort `json:"transferSort,omitempty"`
 	// CloseAction is what the close button does: "", "minimize" or "exit".
 	CloseAction string `json:"closeAction,omitempty"`
+	// Editor is the pair editor size the user chose, at 96 DPI.
+	Editor walk.Size `json:"editor,omitempty"`
 }
 
 func placeDialogOnOwnerMonitor(dialog *walk.Dialog, owner walk.Form) {
@@ -116,6 +118,7 @@ func (d *desktop) restoreWindowLayout() (bool, error) {
 	if slices.Contains(closeActions, saved.CloseAction) {
 		d.closeAction = saved.CloseAction
 	}
+	d.editorSize = saved.Editor
 	if s := saved.TransferSort; s != nil && s.Column >= startOrder.Column && s.Column <= transferStatusColumn {
 		d.transfers.sort = *s
 	}
@@ -241,6 +244,7 @@ func (d *desktop) saveWindowLayout() error {
 		Maximized:   placement.ShowCmd == win.SW_SHOWMAXIMIZED || placement.Flags&win.WPF_RESTORETOMAXIMIZED != 0,
 		UserSized:   d.layout.userSized,
 		CloseAction: d.closeAction,
+		Editor:      d.editorSize,
 	}
 	if d.transfers.sort != startOrder {
 		sort := d.transfers.sort

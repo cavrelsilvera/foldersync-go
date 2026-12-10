@@ -93,15 +93,15 @@ func TestDesktopWindowUsesExistingSettingsAndQueuesManualSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.dialog.Dispose()
-	if err := p.mode.SetCurrentIndex(2); err != nil || !strings.Contains(p.mode.ToolTipText(), "won't resend") {
+	if err := p.mode.SetCurrentIndex(1); err != nil || !strings.Contains(p.mode.ToolTipText(), "won't resend") {
 		t.Fatalf("upload-once option or help did not load: %v", err)
 	}
 	p.direction.SetCurrentIndex(1)
-	if p.mode.CurrentIndex() != 0 || len(p.mode.Model().([]string)) != 2 {
+	if p.mode.CurrentIndex() != 0 || len(p.mode.Model().([]string)) != 3 {
 		t.Fatal("changing to Download only should reset the upload-once mode")
 	}
 	p.direction.SetCurrentIndex(0)
-	p.loadConnections(id)
+	p.loadConnections(id, config.ProtocolWebDAV)
 	if p.selectedConnection() != id {
 		t.Fatal("the pair editor did not select the named connection")
 	}
