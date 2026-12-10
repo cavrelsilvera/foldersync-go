@@ -274,14 +274,19 @@ func (s *Server) appearance(w http.ResponseWriter, r *http.Request) {
 	if font == "" {
 		font = config.DefaultInterfaceFont
 	}
-	reply(w, map[string]any{"font": font, "fonts": config.InterfaceFonts}, nil)
+	reply(w, map[string]any{"font": font, "fonts": config.InterfaceFonts, "theme": s.app.Config().Theme}, nil)
 }
 
 func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Font string `json:"font"`
+		Font  string `json:"font"`
+		Theme string `json:"theme"`
 	}
 	if err := read(r, &in); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	if err := s.app.SetTheme(in.Theme); err != nil {
 		reply(w, nil, err)
 		return
 	}

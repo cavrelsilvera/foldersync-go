@@ -166,6 +166,7 @@ func (p *pairEditor) create() error {
 	if err := dialog.Create(p.owner.window); err != nil {
 		return err
 	}
+	themeForm(p.dialog)
 	p.fonts.caption, _ = walk.NewFont(uiFamily, 8, 0)
 	p.fonts.small, _ = walk.NewFont(uiFamily, 8, 0)
 	p.fonts.strong, _ = walk.NewFont(uiSemibold, 10, strongStyle())

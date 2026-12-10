@@ -140,6 +140,7 @@ func (c *pairCards) rebuild(ids []string) {
 		c.cards = append(c.cards, card)
 	}
 	padButtons(c.scroll)
+	themeChildren(c.scroll)
 }
 
 func (c *pairCards) index(id string) int {

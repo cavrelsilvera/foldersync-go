@@ -91,6 +91,7 @@ func (d *desktop) askClose() (action string, keep bool) {
 	if err != nil {
 		return closeExit, false
 	}
+	themeForm(dialog)
 	defer dialog.Dispose()
 	if d.tray == nil {
 		minimize.SetText("Minimize")

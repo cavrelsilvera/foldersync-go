@@ -179,7 +179,15 @@ type Config struct {
 	LogKeepDays int `json:"logKeepDays,omitempty"`
 	// InterfaceFont is the typeface of the windows; empty = DefaultInterfaceFont.
 	InterfaceFont string `json:"interfaceFont,omitempty"`
+	// Theme is the color theme: empty = light, ThemeDark or ThemeSystem.
+	Theme string `json:"theme,omitempty"`
 }
+
+// Color themes besides the default light one.
+const (
+	ThemeDark   = "dark"
+	ThemeSystem = "system" // follow the Windows or browser setting
+)
 
 // InterfaceFonts are the typefaces offered for the interface. None is
 // bundled or installed: the first seven ship with Windows, and the others
