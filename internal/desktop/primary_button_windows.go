@@ -25,6 +25,7 @@ var (
 // the standard button's.
 func primaryButton(button *walk.PushButton) {
 	hwnd := button.Handle()
+	primaryButtons[hwnd] = true
 	var previous uintptr
 	proc := windows.NewCallback(func(h win.HWND, msg uint32, wParam, lParam uintptr) uintptr {
 		switch msg {

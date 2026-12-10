@@ -146,14 +146,22 @@ func darkenChild(hwnd win.HWND, _ uintptr) uintptr {
 		default:
 			setTheme(hwnd, "DarkMode_Explorer", "")
 		}
+		switch style & 0x0F {
+		case win.BS_GROUPBOX:
+			subclassFrame(hwnd, frameGroup)
+		case win.BS_PUSHBUTTON, win.BS_DEFPUSHBUTTON:
+			subclassFrame(hwnd, frameButton)
+		}
 	case "Edit":
 		if style&win.ES_MULTILINE != 0 {
 			setTheme(hwnd, "DarkMode_Explorer", "")
 		} else {
 			setTheme(hwnd, "DarkMode_CFD", "")
 		}
+		subclassFrame(hwnd, frameNonClient)
 	case "ComboBox":
 		setTheme(hwnd, "DarkMode_CFD", "")
+		subclassFrame(hwnd, frameClient)
 	case "SysListView32":
 		setTheme(hwnd, "DarkMode_Explorer", "")
 		win.SendMessage(hwnd, win.LVM_SETBKCOLOR, 0, uintptr(base100))
@@ -173,6 +181,151 @@ func darkenChild(hwnd win.HWND, _ uintptr) uintptr {
 		setTheme(hwnd, "DarkMode_Explorer", "")
 	}
 	return 1
+}
+
+// How a control's light outline is redrawn in the card border color.
+const (
+	frameGroup     = iota + 1 // group box: frame and title painted here
+	frameClient               // combo box: outline drawn over the client edge
+	frameNonClient            // edit: outline drawn over the non-client border
+	frameButton               // push button: outline drawn one pixel in
+)
+
+var (
+	darkFrameProc  = windows.NewCallback(darkFrame)
+	frameBrush     win.HBRUSH
+	primaryButtons = map[win.HWND]bool{} // filled buttons keep no outline
+	procFrameRect  = windows.NewLazySystemDLL("user32.dll").NewProc("FrameRect")
+	procWindowDC   = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowDC")
+	procTextLength = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowTextLengthW")
+	procWindowText = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowTextW")
+)
+
+func subclassFrame(hwnd win.HWND, kind uintptr) {
+	if frameBrush == 0 {
+		frameBrush = win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(cardLine)})
+	}
+	procSetWindowSubclass.Call(uintptr(hwnd), darkFrameProc, 2, kind)
+	win.RedrawWindow(hwnd, nil, 0, win.RDW_INVALIDATE|win.RDW_FRAME|win.RDW_ERASE)
+}
+
+// darkFrame replaces the near-white outlines of the dark Windows themes with
+// the folder-pair card border.
+func darkFrame(hwnd, msg, wParam, lParam, _, kind uintptr) uintptr {
+	h := win.HWND(hwnd)
+	switch uint32(msg) {
+	case win.WM_PAINT:
+		if kind == frameGroup {
+			var ps win.PAINTSTRUCT
+			paintGroup(h, win.BeginPaint(h, &ps))
+			win.EndPaint(h, &ps)
+			return 0
+		}
+	case win.WM_PRINTCLIENT:
+		if kind == frameGroup {
+			paintGroup(h, win.HDC(wParam))
+			return 0
+		}
+	}
+	result, _, _ := procDefSubclassProc.Call(hwnd, msg, wParam, lParam)
+	switch uint32(msg) {
+	// Buttons also draw outside WM_PAINT: on a new text or state, and in
+	// their hover animation.
+	case win.WM_PAINT, win.WM_ENABLE, win.WM_SETFOCUS, win.WM_KILLFOCUS, win.WM_SETTEXT, win.WM_TIMER,
+		win.BM_SETSTATE, win.BM_SETSTYLE, win.WM_UPDATEUISTATE, win.WM_MOUSEMOVE, win.WM_MOUSELEAVE,
+		win.WM_LBUTTONUP, win.WM_CAPTURECHANGED:
+		switch {
+		case kind == frameClient:
+			outlineWindow(h, 0, frameBrush, 0)
+		case kind == frameButton && !primaryButtons[h]:
+			outlineButton(h)
+		}
+	case win.WM_NCPAINT:
+		if kind == frameNonClient {
+			outlineWindow(h, 0, frameBrush, darkBrush)
+		}
+	case win.WM_NCDESTROY:
+		delete(primaryButtons, h)
+	}
+	return result
+}
+
+var procGetPixel = windows.NewLazySystemDLL("gdi32.dll").NewProc("GetPixel")
+
+// outlineButton replaces the 2 px light edge of the dark button theme: the
+// card border outside, then the button's own face color, read after it
+// painted so hover and pressed states keep theirs.
+func outlineButton(hwnd win.HWND) {
+	var bounds win.RECT
+	win.GetWindowRect(hwnd, &bounds)
+	dcHandle, _, _ := procWindowDC.Call(uintptr(hwnd))
+	dc := win.HDC(dcHandle)
+	defer win.ReleaseDC(hwnd, dc)
+	face, _, _ := procGetPixel.Call(uintptr(dc), 4, uintptr((bounds.Bottom-bounds.Top)/2))
+	if face == 0xFFFFFFFF { // CLR_INVALID
+		return
+	}
+	rect := win.RECT{Right: bounds.Right - bounds.Left, Bottom: bounds.Bottom - bounds.Top}
+	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(frameBrush))
+	brush := win.CreateBrushIndirect(&win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(face)})
+	defer win.DeleteObject(win.HGDIOBJ(brush))
+	for range 2 { // the edge, then its rounded corners
+		rect = win.RECT{Left: rect.Left + 1, Top: rect.Top + 1, Right: rect.Right - 1, Bottom: rect.Bottom - 1}
+		procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(brush))
+	}
+}
+
+// outlineWindow draws a 1 px frame inset pixels inside the window; with
+// inner it also fills the next pixel in, the rest of a 2 px client edge.
+func outlineWindow(hwnd win.HWND, inset int32, line, inner win.HBRUSH) {
+	var bounds win.RECT
+	win.GetWindowRect(hwnd, &bounds)
+	rect := win.RECT{Left: inset, Top: inset, Right: bounds.Right - bounds.Left - inset, Bottom: bounds.Bottom - bounds.Top - inset}
+	dcHandle, _, _ := procWindowDC.Call(uintptr(hwnd))
+	dc := win.HDC(dcHandle)
+	defer win.ReleaseDC(hwnd, dc)
+	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(line))
+	if inner != 0 && win.GetWindowLong(hwnd, win.GWL_EXSTYLE)&win.WS_EX_CLIENTEDGE != 0 {
+		rect = win.RECT{Left: rect.Left + 1, Top: rect.Top + 1, Right: rect.Right - 1, Bottom: rect.Bottom - 1}
+		procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rect)), uintptr(inner))
+	}
+}
+
+// paintGroup draws a group box: a 1 px frame through the middle of the title
+// line and the title on the surface. It fills nothing else, so the controls
+// inside are never painted over.
+func paintGroup(hwnd win.HWND, dc win.HDC) {
+	var rect win.RECT
+	win.GetClientRect(hwnd, &rect)
+	font := win.HGDIOBJ(win.SendMessage(hwnd, win.WM_GETFONT, 0, 0))
+	old := win.SelectObject(dc, font)
+	defer win.SelectObject(dc, old)
+	n, _, _ := procTextLength.Call(uintptr(hwnd))
+	length := int32(n)
+	title := make([]uint16, length+1)
+	procWindowText.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&title[0])), uintptr(length+1))
+	var size win.SIZE
+	win.GetTextExtentPoint32(dc, &title[0], length, &size)
+	if length == 0 {
+		x := []uint16{'X'}
+		var line win.SIZE
+		win.GetTextExtentPoint32(dc, &x[0], 1, &line)
+		size.CY = line.CY
+	}
+	frame := win.RECT{Left: rect.Left, Top: rect.Top + size.CY/2, Right: rect.Right, Bottom: rect.Bottom}
+	procFrameRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&frame)), uintptr(frameBrush))
+	if length == 0 {
+		return
+	}
+	pad := size.CY / 4
+	label := win.RECT{Left: rect.Left + 2*pad, Top: rect.Top, Right: rect.Left + 4*pad + size.CX, Bottom: rect.Top + size.CY}
+	procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&label)), uintptr(darkBrush))
+	win.SetBkMode(dc, win.TRANSPARENT)
+	win.SetTextColor(dc, win.COLORREF(contentInk))
+	if !win.IsWindowEnabled(hwnd) {
+		win.SetTextColor(dc, win.COLORREF(mutedText))
+	}
+	win.TextOut(dc, label.Left+pad, label.Top, &title[0], length)
 }
 
 const odtTab = 101 // ODT_TAB
