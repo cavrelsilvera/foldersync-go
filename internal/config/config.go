@@ -123,7 +123,7 @@ type Pair struct {
 	Include           []string `json:"include,omitempty"`        // only these files when set (wildcards or re:)
 	Ignore            []string `json:"ignore,omitempty"`         // never these files
 	SkipSubfolders    bool     `json:"skipSubfolders,omitempty"` // only files directly in the pair folder
-	SkipTempFiles     bool     `json:"skipTempFiles,omitempty"`  // leave out *.tmp and *.temp
+	SyncTempFiles     bool     `json:"syncTempFiles,omitempty"`  // off "Skip temporary files" (*.tmp, *.temp)
 }
 
 const MaxTransferFiles = 12

@@ -202,14 +202,14 @@ func mustPattern(line string) string {
 // every folder gets a nil filter.
 func PairFilter(p Pair) (*Filter, error) {
 	f, err := NewFilter(p.Include, p.Ignore)
-	if err != nil || !p.SkipSubfolders && !p.SkipTempFiles {
+	if err != nil || !p.SkipSubfolders && p.SyncTempFiles {
 		return f, err
 	}
 	if f == nil {
 		f = &Filter{}
 	}
 	f.topOnly = p.SkipSubfolders
-	if p.SkipTempFiles {
+	if !p.SyncTempFiles {
 		f.system = systemFilter
 	}
 	return f, nil

@@ -309,7 +309,7 @@ func (p *pairEditor) prepareSave() {
 	pair.Disabled = p.status.CurrentIndex() == 1
 	pair.Include, pair.Ignore = config.FilterLines(p.includeBox.Text()), config.FilterLines(p.ignoreBox.Text())
 	pair.SkipSubfolders = !p.subfolders.Checked()
-	pair.SkipTempFiles = p.systemFiles.Checked()
+	pair.SyncTempFiles = !p.systemFiles.Checked()
 	if pair.Disabled && !p.original.Disabled && p.owner.busy(pair.ID) && !confirmDisable(p.dialog, pair.Name) {
 		return
 	}
