@@ -436,6 +436,7 @@ function openPair(p) {
   $('pFollow').checked = p ? p.followLinks : false;
   $('pHard').checked = p ? p.preserveHardlinks : false;
   $('pSubfolders').checked = !p?.skipSubfolders;
+  $('pSystem').checked = !!p?.skipTempFiles;
   $('pInclude').value = (p?.include || []).join('\n');
   $('pIgnore').value = (p?.ignore || []).join('\n');
   checkFilters();
@@ -456,7 +457,7 @@ async function savePair(ev) {
     name: $('pName').value.trim(), local: $('pLocal').value.trim(), remote: $('pRemote').value.trim(),
     direction: $('pDirection').value, oneWayMode: $('pMode').value, conflict: $('pConflict').value,
     followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
-    skipSubfolders: !$('pSubfolders').checked,
+    skipSubfolders: !$('pSubfolders').checked, skipTempFiles: $('pSystem').checked,
     include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value) };
   if (!checkFilters()) return;
   if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&

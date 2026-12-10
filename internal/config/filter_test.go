@@ -135,3 +135,23 @@ func TestPairFilterSkipSubfolders(t *testing.T) {
 		t.Error("every folder and no lists should give no filter")
 	}
 }
+
+func TestSkipTempFilesIsOptIn(t *testing.T) {
+	if f, _ := PairFilter(Pair{}); f.Ignored("DOC_PRT1_FULL_2.7z.001.tmp") {
+		t.Fatal("a pair with no settings must sync .tmp files, as before")
+	}
+	f, err := PairFilter(Pair{SkipTempFiles: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]bool{
+		"report.tmp": true, "a/b/x.TEMP": true, "doc.txt": false, "tmp/doc.txt": false, "tmp.txt": false,
+	} {
+		if got := f.Ignored(rel); got != want {
+			t.Errorf("Ignored(%q) = %v, want %v", rel, got, want)
+		}
+	}
+	if !f.System("report.tmp") || f.System("doc.txt") {
+		t.Error("System should name the files the list skips")
+	}
+}
