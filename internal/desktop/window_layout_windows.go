@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"unsafe"
 
 	"github.com/lxn/walk"
@@ -30,6 +31,8 @@ type windowLayout struct {
 	UserSized bool `json:"userSized,omitempty"`
 	// TransferSort is the Transfers column the user sorted by.
 	TransferSort *transferSort `json:"transferSort,omitempty"`
+	// CloseAction is what the close button does: "", "minimize" or "exit".
+	CloseAction string `json:"closeAction,omitempty"`
 }
 
 func placeDialogOnOwnerMonitor(dialog *walk.Dialog, owner walk.Form) {
@@ -109,6 +112,9 @@ func (d *desktop) restoreWindowLayout() (bool, error) {
 	var saved windowLayout
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return false, err
+	}
+	if slices.Contains(closeActions, saved.CloseAction) {
+		d.closeAction = saved.CloseAction
 	}
 	if s := saved.TransferSort; s != nil && s.Column >= startOrder.Column && s.Column <= transferStatusColumn {
 		d.transfers.sort = *s
@@ -232,8 +238,9 @@ func (d *desktop) saveWindowLayout() error {
 	size := walk.SizeTo96DPI(walk.Size{Width: int(bounds.Right - bounds.Left), Height: int(bounds.Bottom - bounds.Top)}, d.window.DPI())
 	saved := windowLayout{
 		X: bounds.Left, Y: bounds.Top, Width: size.Width, Height: size.Height,
-		Maximized: placement.ShowCmd == win.SW_SHOWMAXIMIZED || placement.Flags&win.WPF_RESTORETOMAXIMIZED != 0,
-		UserSized: d.layout.userSized,
+		Maximized:   placement.ShowCmd == win.SW_SHOWMAXIMIZED || placement.Flags&win.WPF_RESTORETOMAXIMIZED != 0,
+		UserSized:   d.layout.userSized,
+		CloseAction: d.closeAction,
 	}
 	if d.transfers.sort != startOrder {
 		sort := d.transfers.sort
