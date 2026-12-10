@@ -32,6 +32,9 @@ const headerHeight = 32 // at 96 DPI
 
 func newLedger(cell func(row, col int) ledgerCell) *ledger {
 	l := &ledger{cell: cell}
+	// walk.NewFont hands out one shared, cached font per family and size,
+	// also used by every dialog. Never dispose these: the other controls
+	// would be left with a deleted font and fall back to the System font.
 	l.body, _ = walk.NewFont("Segoe UI", 10, 0)
 	l.strong, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
 	l.caption, _ = walk.NewFont("Segoe UI", 9, 0)
@@ -56,13 +59,6 @@ func (l *ledger) attach(table *walk.TableView) {
 			win.SetWindowLong(child, win.GWL_STYLE, win.GetWindowLong(child, win.GWL_STYLE)|win.LVS_NOSORTHEADER)
 		}
 	}
-	table.Disposing().Attach(func() {
-		for _, font := range []*walk.Font{l.body, l.strong, l.caption, l.link} {
-			if font != nil {
-				font.Dispose()
-			}
-		}
-	})
 }
 
 func (l *ledger) styleCell(style *walk.CellStyle) {

@@ -190,8 +190,11 @@ func (p *Pair) Normalize() error {
 	if p.DownloadFiles < 0 || p.DownloadFiles > MaxTransferFiles {
 		return errors.New("simultaneous downloads must be between 1 and 12")
 	}
-	if p.Local == "" || p.Remote == "" {
-		return errors.New("local folder and remote folder are both required")
+	if p.Local == "" {
+		return errors.New("enter the local folder")
+	}
+	if p.Remote == "" {
+		return errors.New("enter the remote folder; use / for the top folder of the server")
 	}
 	if !filepath.IsAbs(p.Local) {
 		return errors.New("local folder must be an absolute path")

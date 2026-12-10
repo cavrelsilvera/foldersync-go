@@ -23,7 +23,7 @@ type desktopTray struct {
 	frame           int
 	ticker          *time.Ticker // runs only while syncing
 	stopTicks       chan struct{}
-	light           bool       // the taskbar theme, read at start and on change
+	light           bool // the taskbar theme, read at start and on change
 	// restoring wraps a return from the notification area, so the desktop
 	// does not take walk's interim resize for the user's.
 	restoring func(show func())

@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -815,8 +816,12 @@ func (a *App) SavePairWith(ctx context.Context, p config.Pair, onPathChange stri
 		}
 		return p, nil
 	}
-	if fi, err := os.Stat(p.Local); err != nil || !fi.IsDir() {
-		return p, fmt.Errorf("local folder %s does not exist", p.Local)
+	if fi, err := os.Stat(p.Local); errors.Is(err, fs.ErrNotExist) {
+		return p, &LocalMissingError{p.Local}
+	} else if err != nil {
+		return p, fmt.Errorf("cannot open the local folder %s: %w", p.Local, err)
+	} else if !fi.IsDir() {
+		return p, fmt.Errorf("the local folder %s is a file, not a folder", p.Local)
 	}
 	if changed {
 		// Re-scan: both old locations stay as they are. The pair forgets its

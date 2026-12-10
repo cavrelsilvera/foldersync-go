@@ -2,6 +2,9 @@ package desktop
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -308,6 +311,9 @@ func (p *pairEditor) prepareSave() {
 	}
 	if err := pair.Normalize(); err != nil {
 		p.message.SetText(err.Error())
+		return
+	}
+	if !p.localReady(pair.Local) {
 		return
 	}
 	if pair.Direction != config.DirTwoWay && pair.OneWayMode == config.ModeMirror &&
@@ -741,4 +747,20 @@ func plainError(err error, w core.Where) string {
 		return sentence(err)
 	}
 	return f.Text() + "\r\nDetails: " + f.Detail
+}
+
+// localReady offers to create a local folder that does not exist yet. Only
+// the typed folder is created, with its missing parents.
+func (p *pairEditor) localReady(dir string) bool {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return true // other problems are reported when the pair is saved
+	}
+	if !confirm(p.dialog, "Create the local folder?", dir+" doesn't exist. Create it?") {
+		return false
+	}
+	if err := core.CreateLocalFolder(dir); err != nil {
+		p.message.SetText(plainError(err, core.Where{Local: dir}))
+		return false
+	}
+	return true
 }

@@ -72,11 +72,6 @@ func (n *navRail) attach(window *walk.MainWindow) {
 	n.strong, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
 	n.title, _ = walk.NewFont(titleFamily(), 16, 0)
 	n.control.Disposing().Attach(func() {
-		for _, font := range []*walk.Font{n.body, n.strong, n.title} {
-			if font != nil {
-				font.Dispose()
-			}
-		}
 		n.logo.dispose()
 	})
 	n.control.MouseDown().Attach(func(x, y int, button walk.MouseButton) {
