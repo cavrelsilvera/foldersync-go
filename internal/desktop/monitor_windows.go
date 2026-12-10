@@ -37,7 +37,7 @@ func (m *folderMonitor) reconcile(pairs []core.PairView) {
 	for _, p := range pairs {
 		if p.MonitorLocal && !p.Disabled {
 			wanted[p.ID] = p.Local
-			filters[p.ID], _ = config.NewFilter(p.Include, p.Ignore)
+			filters[p.ID], _ = config.PairFilter(p.Pair)
 		}
 	}
 	for id, watch := range m.watches {
@@ -291,10 +291,13 @@ func (w *directoryWatch) filtered(rel string) bool {
 	if filter.Ignored(rel) {
 		return true
 	}
-	if filter.Included(rel) {
+	if filter.Included(rel) && !filter.TopOnly() {
 		return false
 	}
 	fi, err := os.Stat(filepath.Join(w.path, filepath.FromSlash(rel)))
+	if filter.TopOnly() {
+		return err == nil && fi.IsDir() || err == nil && !filter.Included(rel)
+	}
 	return err == nil && !fi.IsDir()
 }
 
@@ -357,7 +360,7 @@ func (w *directoryWatch) listing() (uint64, error) {
 			if rel != "" {
 				crel = rel + "/" + name
 			}
-			if core.IsIgnoredSyncName(name) || w.filter.Load().Ignored(crel) {
+			if core.IsIgnoredSyncName(name) || w.filter.Load().Ignored(crel) || entry.IsDir() && w.filter.Load().TopOnly() {
 				continue
 			}
 			info, err := entry.Info()

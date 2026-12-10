@@ -207,6 +207,9 @@ func scanLocal(ctx context.Context, root string, follow bool, filter *config.Fil
 			}
 			switch {
 			case fi.IsDir():
+				if filter.TopOnly() {
+					continue // Include subfolders is off
+				}
 				if id := fsx.ID(cabs, fi); id != "" {
 					if first, dup := seen[id]; dup {
 						sc.blocked = append(sc.blocked, crel)
@@ -317,6 +320,9 @@ func scanRemote(ctx context.Context, c remote.Client, root string, filter *confi
 			}
 			if filter.Skip(crel, e.IsDir) {
 				continue
+			}
+			if e.IsDir && filter.TopOnly() {
+				continue // Include subfolders is off
 			}
 			if !SafeRemoteName(e.Name) {
 				sc.blocked = append(sc.blocked, crel)

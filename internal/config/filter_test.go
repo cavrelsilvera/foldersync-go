@@ -107,3 +107,31 @@ func TestPairWithoutFiltersLoadsUnchanged(t *testing.T) {
 		t.Fatalf("empty filters were saved: %s", out)
 	}
 }
+
+func TestPairFilterSkipSubfolders(t *testing.T) {
+	f, err := PairFilter(Pair{SkipSubfolders: true, Ignore: []string{"*.tmp"}})
+	if err != nil || !f.TopOnly() {
+		t.Fatalf("filter %v, err %v", f, err)
+	}
+	for _, c := range []struct {
+		rel  string
+		dir  bool
+		skip bool
+	}{
+		{"a.txt", false, false},
+		{"a.tmp", false, true},
+		{"sub", true, true},
+		{"sub/a.txt", false, true},
+		{"sub/deep", true, true},
+	} {
+		if got := f.OutOfScope(c.rel, c.dir); got != c.skip {
+			t.Errorf("OutOfScope(%q, %v) = %v, want %v", c.rel, c.dir, got, c.skip)
+		}
+	}
+	if !f.Ignored("sub/a.txt") || f.Ignored("a.txt") {
+		t.Error("Ignored should leave out files in subfolders only")
+	}
+	if f, _ := PairFilter(Pair{}); f != nil || f.TopOnly() {
+		t.Error("every folder and no lists should give no filter")
+	}
+}

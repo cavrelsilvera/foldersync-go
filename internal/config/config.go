@@ -115,11 +115,12 @@ type Pair struct {
 	MonitorLocal      bool     `json:"monitorLocal,omitempty"`
 	AutoSync          bool     `json:"autoSync,omitempty"`
 	AutoDeletes       bool     `json:"autoDeletes,omitempty"`
-	CheckSeconds      int      `json:"checkSeconds,omitempty"` // automatic server check interval; 0 uses the default
-	Paused            bool     `json:"paused"`                 // skip in Sync all
-	Disabled          bool     `json:"disabled,omitempty"`     // never syncs
-	Include           []string `json:"include,omitempty"`      // only these files when set (wildcards or re:)
-	Ignore            []string `json:"ignore,omitempty"`       // never these files
+	CheckSeconds      int      `json:"checkSeconds,omitempty"`   // automatic server check interval; 0 uses the default
+	Paused            bool     `json:"paused"`                   // skip in Sync all
+	Disabled          bool     `json:"disabled,omitempty"`       // never syncs
+	Include           []string `json:"include,omitempty"`        // only these files when set (wildcards or re:)
+	Ignore            []string `json:"ignore,omitempty"`         // never these files
+	SkipSubfolders    bool     `json:"skipSubfolders,omitempty"` // only files directly in the pair folder
 }
 
 const MaxTransferFiles = 12
