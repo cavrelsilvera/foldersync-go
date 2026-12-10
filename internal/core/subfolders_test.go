@@ -114,7 +114,7 @@ func TestScanSkipsSubfolders(t *testing.T) {
 	if _, ok := sc.items["a.txt"]; !ok {
 		t.Fatalf("items = %v, want a.txt", sc.items)
 	}
-	if f, _ := config.PairFilter(config.Pair{}); f != nil {
+	if f, _ := config.PairFilter(config.Pair{SyncTempFiles: true}); f != nil {
 		t.Fatal("a pair with every folder and no filters should get no filter")
 	}
 }

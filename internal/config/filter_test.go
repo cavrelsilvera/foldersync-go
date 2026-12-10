@@ -131,16 +131,16 @@ func TestPairFilterSkipSubfolders(t *testing.T) {
 	if !f.Ignored("sub/a.txt") || f.Ignored("a.txt") {
 		t.Error("Ignored should leave out files in subfolders only")
 	}
-	if f, _ := PairFilter(Pair{}); f != nil || f.TopOnly() {
+	if f, _ := PairFilter(Pair{SyncTempFiles: true}); f != nil || f.TopOnly() {
 		t.Error("every folder and no lists should give no filter")
 	}
 }
 
-func TestSkipTempFilesIsOptIn(t *testing.T) {
-	if f, _ := PairFilter(Pair{}); f.Ignored("DOC_PRT1_FULL_2.7z.001.tmp") {
-		t.Fatal("a pair with no settings must sync .tmp files, as before")
+func TestSkipTempFilesIsOnByDefault(t *testing.T) {
+	if f, _ := PairFilter(Pair{SyncTempFiles: true}); f.Ignored("DOC_PRT1_FULL_2.7z.001.tmp") {
+		t.Fatal("with the option off, .tmp files sync")
 	}
-	f, err := PairFilter(Pair{SkipTempFiles: true})
+	f, err := PairFilter(Pair{})
 	if err != nil {
 		t.Fatal(err)
 	}

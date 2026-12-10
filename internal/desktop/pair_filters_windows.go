@@ -23,7 +23,7 @@ func (p *pairEditor) filtersPage() ui.TabPage {
 			MinSize: ui.Size{Height: 96}, ToolTipText: tip, OnTextChanged: p.checkFilters}
 	}
 	return ui.TabPage{Title: "Filters", Layout: ui.VBox{Spacing: 10}, Children: []ui.Widget{
-		pairCheck(&p.systemFiles, "Skip temporary files ("+strings.Join(config.TempPatterns, ", ")+")", p.original.SkipTempFiles,
+		pairCheck(&p.systemFiles, "Skip temporary files ("+strings.Join(config.TempPatterns, ", ")+")", !p.original.SyncTempFiles,
 			"Leave these files alone on both sides: never copied or deleted. Activity notes what was skipped."),
 		ui.Label{Text: "Always skipped: " + alwaysSkipped(), TextColor: mutedText, NoPrefix: true},
 		pairCheck(&p.subfolders, "Include subfolders", !p.original.SkipSubfolders,

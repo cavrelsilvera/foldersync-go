@@ -22,7 +22,7 @@ func TestSystemFilesAreSkippedAndKept(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
-			e.pair.Direction, e.pair.OneWayMode = tc.direction, tc.mode
+			e.pair.Direction, e.pair.OneWayMode, e.pair.SyncTempFiles = tc.direction, tc.mode, true
 			if err := e.pair.Normalize(); err != nil {
 				t.Fatal(err)
 			}
@@ -32,7 +32,7 @@ func TestSystemFilesAreSkippedAndKept(t *testing.T) {
 			e.sync()
 			e.want(e.nasPath("report.tmp"), "tmp")
 
-			e.pair.SkipTempFiles = true
+			e.pair.SyncTempFiles = false
 			os.Remove(e.locPath("report.tmp")) // gone here, kept on the server
 			e.write(e.nasPath("new.temp"), "server temp")
 			got, err := e.syncErr(true)
