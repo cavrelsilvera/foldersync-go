@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"os"
@@ -78,5 +79,71 @@ func TestLocalFileAddedDuringASyncJoinsIt(t *testing.T) {
 		if v.Queued {
 			t.Errorf("%s is still listed as queued after the run", v.File)
 		}
+	}
+}
+
+// Files that arrive one by one while a single upload runs do not wait for
+// it: the run keeps the pair's upload slots open for them.
+func TestFilesThatJoinARunningSyncUploadSideBySide(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	remoteRoot := t.TempDir()
+	files := openTestRoot(t, remoteRoot)
+	release := make(chan struct{})
+	address, fingerprint, _ := startTestSFTPWithHandlers(t, remoteRoot, func(h *sftp.Handlers, _ net.Conn) {
+		h.FilePut = hookedSFTPWriter{files, func(int) error {
+			<-release
+			return nil
+		}}
+	})
+	client, err := sshfs.New(ctx, address, "test", "pass", fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	writeLargeFiles(t, e, 1)
+	pair := config.Pair{ID: "side", Name: "side", Local: e.local, Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirUpload, UploadFiles: 4}
+	join := make(chan struct{}, 1)
+	var monitor transferMonitor
+	type result struct {
+		sum Summary
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		sum, err := syncPairWithOptions(ctx, pair, "side-test", client, e.db, manualSync, func(string, string) {}, &monitor, runOptions{join: join})
+		done <- result{sum, err}
+	}()
+	active := func() int {
+		n := 0
+		for _, v := range monitor.snapshot() {
+			if !v.Queued && v.Finished.IsZero() {
+				n++
+			}
+		}
+		return n
+	}
+	wait := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if active() >= want {
+				return
+			}
+		}
+		close(release)
+		t.Fatalf("%d uploads ran at once, want %d", active(), want)
+	}
+	wait(1)
+	// Each file arrives alone, after the one before it has started.
+	for i, name := range []string{"late-1.bin", "late-2.bin", "late-3.bin"} {
+		e.write(e.locPath(name), string(bytes.Repeat([]byte{byte('k' + i)}, 2*sshfs.PipelineThreshold)))
+		join <- struct{}{}
+		wait(i + 2)
+	}
+	close(release)
+	res := <-done
+	if res.err != nil || res.sum.Errors != 0 || res.sum.Uploaded != 4 {
+		t.Fatalf("run: %+v, %v", res.sum, res.err)
 	}
 }

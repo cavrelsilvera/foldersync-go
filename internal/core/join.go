@@ -1,6 +1,7 @@
 package core
 
 import (
+	"sync"
 	"time"
 
 	"foldersync/internal/store"
@@ -20,13 +21,15 @@ type joinState struct {
 	blocked []string
 	queue   []fileAction
 	closed  bool // the run no longer takes files
+	busy    int  // transfer workers that hold a file
+	wake    *sync.Cond
 }
 
 // openJoin records what the run decided, then listens for local changes
 // until the run ends.
 func (r *run) openJoin(files []fileAction, remote map[string]ritem, state map[string]store.Rec, blocked []string) {
 	r.mu.Lock()
-	r.join = joinState{handled: map[string]bool{}, remote: remote, state: state, blocked: blocked}
+	r.join = joinState{handled: map[string]bool{}, remote: remote, state: state, blocked: blocked, wake: sync.NewCond(&r.mu)}
 	for _, a := range files {
 		r.join.handled[a.rel] = true
 	}
@@ -83,6 +86,9 @@ func (r *run) takeLocalChanges() {
 		r.join.queue = append(r.join.queue, a)
 		added = append(added, a)
 	}
+	if len(added) > 0 && r.join.wake != nil {
+		r.join.wake.Broadcast()
+	}
 	r.mu.Unlock()
 	for _, a := range added {
 		r.transfers.enqueue(TransferView{PairID: r.pair.ID, Pair: r.pair.Name, File: a.rel, LocalRoot: r.pair.Local,
@@ -91,16 +97,39 @@ func (r *run) takeLocalChanges() {
 	}
 }
 
-// nextJoined hands a queued upload to a free transfer slot.
-func (r *run) nextJoined() (fileAction, bool) {
+// workerBusy counts a transfer worker that holds a file, or is about to.
+func (r *run) workerBusy(change int) {
+	r.mu.Lock()
+	r.join.busy += change
+	if r.join.busy == 0 && r.join.wake != nil {
+		r.join.wake.Broadcast()
+	}
+	r.mu.Unlock()
+}
+
+// awaitJoined gives a worker that finished its file the next upload that
+// joined the run. While another worker is still busy it waits, because a
+// file can join until that worker ends. It reports false when no file is
+// queued and no worker is busy, or when the run stops.
+func (r *run) awaitJoined() (fileAction, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.join.queue) == 0 {
-		return fileAction{}, false
+	r.join.busy--
+	for {
+		if r.ctx.Err() == nil && len(r.join.queue) > 0 {
+			a := r.join.queue[0]
+			r.join.queue = r.join.queue[1:]
+			r.join.busy++
+			return a, true
+		}
+		if r.join.busy == 0 || r.join.wake == nil || r.ctx.Err() != nil {
+			if r.join.wake != nil {
+				r.join.wake.Broadcast()
+			}
+			return fileAction{}, false
+		}
+		r.join.wake.Wait()
 	}
-	a := r.join.queue[0]
-	r.join.queue = r.join.queue[1:]
-	return a, true
 }
 
 // drainJoined uploads what joined the run, until nothing is left, then
