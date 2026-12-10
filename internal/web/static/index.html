@@ -109,9 +109,10 @@
         </select></label>
       <label id="pModeWrap">One-way mode
         <select id="pMode">
-          <option value="copy">Copy: never delete on the destination</option>
-          <option value="mirror">Mirror: destination matches the source</option>
-          <option id="pUploadOnce" value="upload-once" hidden disabled>Upload each file version once</option>
+          <option value="copy">Copy</option>
+          <option id="pUploadOnce" value="upload-once" hidden disabled>Copy each version once</option>
+          <option value="move">Move</option>
+          <option value="mirror">Mirror</option>
         </select></label>
       <label id="pConflictWrap">When both sides changed a file
         <select id="pConflict">
@@ -122,24 +123,38 @@
           <option value="skip">Skip and report</option>
         </select></label>
     </div>
-    <div id="pMoveWrap">
-      <label class="check"><input type="checkbox" id="pMove"> <span id="pMoveText">After a file is uploaded and verified on the server, move the local copy to .fsync-trash</span></label>
+    <span id="pModeNote" class="note muted"></span>
+    <div id="pMoveWrap" class="subpanel">
+      <label class="check" id="pMoveOnceWrap"><input type="checkbox" id="pMoveOnce"> Only once per file version</label>
+      <label class="inline">Empty .fsync-trash after
+        <input type="number" id="pTrashDays" min="0" max="3650" step="1" value="0"> days (0 keeps it)</label>
       <label class="check"><input type="checkbox" id="pMovePermanent"> Delete permanently instead of moving to trash</label>
-      <span id="pTrashNote" class="note">Trash stays on the same drive, so it doesn't free space until it's emptied. Tick 'Delete permanently' to free space right away.</span>
+      <span id="pTrashNote" class="note muted">Trash stays on the same drive, so it doesn't free space until it's emptied. Tick 'Delete permanently' to free space right away.</span>
     </div>
-    <label>Empty .fsync-trash after (days, 0 keeps it)
-      <input type="number" id="pTrashDays" min="0" max="3650" step="1" value="0"></label>
-    <span id="pMoveNote" class="note">Moving the source after transfer is available with Upload only or Download only, in Copy or Upload each version once mode.</span>
     <label class="check"><input type="checkbox" id="pFollow"> Follow symbolic links and junctions</label>
     <label class="check"><input type="checkbox" id="pHard"> Keep hard links intact (write downloads in place)</label>
-    <label class="check"><input type="checkbox" id="pSystem" checked> Skip temporary files (*.tmp, *.temp)</label>
-    <span class="note">Always skipped: #recycle, #snapshot, @eaDir, @tmp, .DS_Store, .AppleDouble, ._*, Thumbs.db, desktop.ini, $RECYCLE.BIN, System Volume Information, ~$*, ~*.tmp, *.crdownload, *.part, *.partial</span>
     <label class="check"><input type="checkbox" id="pSubfolders" checked> Include subfolders</label>
-    <span class="note">When off, only files directly in the pair folder sync. Subfolders are left alone on both sides.</span>
-    <label>Only include<textarea id="pInclude" rows="3" spellcheck="false" placeholder="*.pdf"></textarea>
-      <span id="pIncludeNote" class="note">One pattern per line. Empty means every file. Wildcards * ? ** or re: for a regular expression.</span></label>
-    <label>Ignore<textarea id="pIgnore" rows="3" spellcheck="false" placeholder="*.tmp"></textarea>
-      <span id="pIgnoreNote" class="note">One pattern per line. Ignore wins over Only include. A line with / matches the path from the pair folder.</span></label>
+    <span class="note muted">Untick a folder below to leave it and everything in it out of the sync.</span>
+    <div id="pTree" class="ftree" role="tree" aria-label="Subfolders">
+      <div class="fhead"><span id="pTreeTitle">Subfolders</span></div>
+      <div id="pTreeRows"></div>
+    </div>
+    <div class="grid two">
+      <label>Only include<textarea id="pInclude" rows="5" spellcheck="false" placeholder="*.pdf"></textarea>
+        <span id="pIncludeNote" class="note muted">Empty means every file. Example: *.pdf</span></label>
+      <label>Ignore<textarea id="pIgnore" rows="5" spellcheck="false" placeholder="node_modules"></textarea>
+        <span id="pIgnoreNote" class="note muted">Ignore wins over Only include. Example: node_modules</span></label>
+    </div>
+    <div class="subpanel">
+      <strong>Folders left out in the tree above</strong>
+      <div id="pChips" class="chips"></div>
+    </div>
+    <div class="subpanel">
+      <label class="check"><input type="checkbox" id="pSystem" checked> Skip temporary files <span class="muted">*.tmp, *.temp</span></label>
+      <span class="note muted">Always skipped: #recycle, #snapshot, @eaDir, @tmp, .DS_Store, .AppleDouble, ._*, Thumbs.db, desktop.ini, $RECYCLE.BIN, System Volume Information, ~$*, ~*.tmp, *.crdownload, *.part, *.partial</span>
+    </div>
+    <label class="inline">Try a file name <input id="pTry" placeholder="Reports/2024/summary.pdf" spellcheck="false"> <span id="pTryChip" class="chip" hidden></span></label>
+    <span class="note muted">A line without / matches the name in any folder. A line with / matches the path from the pair folder. re: starts a regular expression.</span>
     <div id="pairMsg" class="msg"></div>
     <div class="actions end"><button type="button" id="pairCancel">Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>

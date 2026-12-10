@@ -53,7 +53,8 @@ function pairCard(p) {
       sum.downloaded + ' down, ' + (sum.deletedLocal + sum.deletedRemote) + ' deleted' +
       (sum.conflicts ? ', ' + plural(sum.conflicts, 'conflict') : '') + (sum.warnings ? ', ' + plural(sum.warnings, 'warning') : '') + '.';
   } else stat = 'Waiting for the first sync';
-  const tag = p.direction === 'two-way' ? conflictNames[p.conflict] : p.oneWayMode;
+  const tag = p.direction === 'two-way' ? conflictNames[p.conflict]
+    : p.moveSource ? 'move' : { 'upload-once': 'copy each version once' }[p.oneWayMode] || p.oneWayMode;
   return el('div', { class: p.disabled ? 'card pair inactive' : 'card pair' },
     el('div', { class: 'top' },
       el('div', null,
@@ -412,32 +413,160 @@ function pairVisibility() {
   moveVisibility();
 }
 
-// Move source is offered only for one-way Copy or Upload each version once.
+// Move is Copy plus the pair's move-source option; the config keeps the
+// fields older builds read.
+const modeTips = {
+  copy: 'Copies new and changed files. Files that exist only on the destination stay there.',
+  'upload-once': "New or changed source files get one delivery. Moving or deleting the delivered copy won't resend it.",
+  move: 'Copies each file, checks it arrived, then moves the original to .fsync-trash.',
+  mirror: 'Matches the source. If a file exists only on the destination, it moves to trash.',
+};
 function moveVisibility() {
   const direction = $('pDirection').value;
-  const allowed = direction !== 'two-way' && $('pMode').value !== 'mirror';
-  $('pMoveText').textContent = direction === 'download'
-    ? 'After a file is downloaded and verified on this computer, move the server copy to .fsync-trash'
-    : 'After a file is uploaded and verified on the server, move the local copy to .fsync-trash';
-  if (!allowed) $('pMove').checked = false;
-  if (!$('pMove').checked) $('pMovePermanent').checked = false;
-  $('pMove').disabled = !allowed;
-  $('pMovePermanent').disabled = !allowed || !$('pMove').checked;
-  $('pMoveNote').hidden = allowed;
-  $('pTrashNote').hidden = !$('pMove').checked || $('pMovePermanent').checked;
+  const move = direction !== 'two-way' && $('pMode').value === 'move';
+  $('pModeNote').textContent = direction === 'two-way' ? '' : modeTips[$('pMode').value] || '';
+  $('pMoveWrap').hidden = !move;
+  $('pMoveOnceWrap').hidden = direction !== 'upload';
+  $('pTrashNote').hidden = $('pMovePermanent').checked;
 }
 
-function moveChanged() {
-  if ($('pMove').checked && !editing?.moveSource) {
+function modeChanged() {
+  if ($('pMode').value === 'move' && !editing?.moveSource) {
     const side = $('pDirection').value === 'download' ? 'the server' : 'this computer';
-    if (!confirm('Each file this pair transfers from now on is removed from ' + side +
+    if (!confirm('Each file this pair sends from now on is removed from ' + side +
         ' once its copy is checked on the other side. It goes to the .fsync-trash folder there unless you also choose to delete permanently.\n\n' +
         'Files that are already on both sides, files that fail, and files that change during the transfer stay where they are.')) {
-      $('pMove').checked = false;
-    }
-    if ($('pMove').checked && Number($('pTrashDays').value) === 0) $('pTrashDays').value = 7;
+      $('pMode').value = 'copy';
+    } else if (Number($('pTrashDays').value) === 0) $('pTrashDays').value = 7;
   }
   moveVisibility();
+}
+
+// ---- folder tree: one level at a time, unticked folders are excluded ----
+let tree = { roots: [], exclude: [], gen: 0 };
+const treeSource = () => $('pDirection').value === 'download' ? $('pRemote').value.trim() : $('pLocal').value.trim();
+
+async function loadTree() {
+  const gen = ++tree.gen, root = treeSource();
+  tree.download = $('pDirection').value === 'download';
+  tree.roots = [];
+  $('pTreeTitle').textContent = root ? 'Subfolders of ' + root : 'Subfolders';
+  if (!root || ($('pDirection').value === 'download' && !$('pConnection').value)) {
+    renderTree('Choose the folder first.');
+    return;
+  }
+  renderTree('Loading folders…');
+  try {
+    const rows = await api('/api/pairs/subfolders', { pair: formPair(), rel: '' });
+    if (gen !== tree.gen) return;
+    tree.roots = rows.map(row => ({ row, depth: 0, children: [], open: false, loaded: false }));
+    renderTree('This folder has no subfolders.');
+  } catch (e) {
+    if (gen === tree.gen) renderTree('Could not read the folder: ' + e.message);
+  }
+}
+
+function treeNodes(nodes = tree.roots, out = []) {
+  for (const n of nodes) { out.push(n); treeNodes(n.children, out); }
+  return out;
+}
+
+async function toggleOpen(node) {
+  node.open = !node.open;
+  if (node.open && !node.loaded) {
+    const gen = tree.gen;
+    try {
+      const rows = await api('/api/pairs/subfolders', { pair: formPair(), rel: node.row.rel });
+      if (gen !== tree.gen) return;
+      node.children = rows.map(row => ({ row, depth: node.depth + 1, children: [], open: false, loaded: false }));
+      node.loaded = true;
+      await restate();
+    } catch (e) { node.open = false; msg('pairMsg', e.message, 'err'); }
+  }
+  renderTree();
+}
+
+const tickable = n => $('pSubfolders').checked && !n.row.inherited && n.row.state !== 'byPattern' && n.row.state !== 'alwaysSkipped';
+
+async function toggleTick(node) {
+  if (!tickable(node)) return;
+  try {
+    tree.exclude = await api('/api/pairs/exclude', { list: tree.exclude, rel: node.row.rel, exclude: node.row.state !== 'excluded' });
+    await restate();
+  } catch (e) { msg('pairMsg', e.message, 'err'); }
+  renderTree();
+}
+
+// restate works out the loaded rows' states again, after a tick or a
+// pattern change.
+async function restate() {
+  const nodes = treeNodes();
+  if (!nodes.length) return;
+  try {
+    const rows = await api('/api/pairs/folder-states', { pair: formPair(), rows: nodes.map(n => n.row) });
+    rows.forEach((row, i) => { nodes[i].row = row; });
+  } catch { /* a bad pattern; its note says so */ }
+}
+
+function renderTree(empty) {
+  if (empty !== undefined) tree.empty = empty;
+  const box = $('pTreeRows'), on = $('pSubfolders').checked;
+  $('pTree').classList.toggle('off', !on);
+  box.replaceChildren();
+  const add = nodes => {
+    for (const n of nodes) {
+      const r = n.row, state = r.state;
+      const check = el('input', { type: 'checkbox', 'aria-label': r.name, disabled: !tickable(n) });
+      check.checked = state === 'included' || state === 'partial';
+      check.indeterminate = state === 'partial';
+      check.onclick = ev => { ev.preventDefault(); toggleTick(n); };
+      let tag = null;
+      if (!r.inherited) {
+        if (state === 'excluded') tag = 'excluded';
+        else if (state === 'byPattern') tag = 'by pattern ' + (r.pattern || '');
+        else if (state === 'alwaysSkipped') tag = 'always skipped';
+      }
+      const canOpen = state !== 'alwaysSkipped' && !(n.loaded && !n.children.length);
+      const exp = el('button', { type: 'button', class: 'exp', 'aria-label': (n.open ? 'Fold ' : 'Open ') + r.name, tabindex: '-1' }, canOpen ? (n.open ? '▾' : '▸') : '');
+      if (canOpen) exp.onclick = () => toggleOpen(n);
+      if (state === 'byPattern') check.title = 'Left out by a pattern. Change it in Ignore below.';
+      box.append(el('div', { class: 'frow ' + (r.inherited && state === 'excluded' ? 'excluded inherited' : state), role: 'treeitem',
+        style: 'padding-left:' + (8 + n.depth * 18) + 'px' }, exp, check, el('span', { class: 'name' }, r.name), tag && el('span', { class: 'tag' }, tag)));
+      if (n.open) add(n.children);
+    }
+  };
+  add(tree.roots);
+  if (!tree.roots.length) box.append(el('div', { class: 'empty' }, tree.empty || ''));
+  renderChips();
+}
+
+function renderChips() {
+  const box = $('pChips');
+  box.replaceChildren(...(tree.exclude.length ? tree.exclude.map(f => el('span', { class: 'tag' }, f))
+    : [el('span', { class: 'muted' }, 'None. Every subfolder syncs.')]));
+  tryName();
+}
+
+let tryGen = 0;
+async function tryName() {
+  const name = $('pTry').value.trim(), chip = $('pTryChip'), gen = ++tryGen;
+  if (!name) { chip.hidden = true; return; }
+  try {
+    const r = await api('/api/pairs/why', { pair: formPair(), name });
+    if (gen !== tryGen) return;
+    chip.textContent = r.reason ? 'Left out: ' + r.reason : 'Synced';
+    chip.className = 'chip ' + (r.reason ? 'out' : 'ok');
+  } catch {
+    if (gen !== tryGen) return;
+    chip.textContent = 'Fix the pattern error first'; chip.className = 'chip out';
+  }
+  chip.hidden = false;
+}
+
+let patternTimer = 0;
+function patternsChanged() {
+  clearTimeout(patternTimer);
+  patternTimer = setTimeout(async () => { await restate(); renderTree(); }, 300);
 }
 
 function pairConnections(id) {
@@ -460,20 +589,44 @@ function openPair(p) {
   $('pTransport').value = p ? (p.transport || 'webdav') : (state.connections.find(c => c.address)?.protocol || 'webdav');
   pairConnections(p ? p.connectionId || '' : '');
   $('pDirection').value = p ? p.direction : 'upload';
-  $('pMode').value = p ? p.oneWayMode : 'copy';
+  $('pMode').value = p?.moveSource ? 'move' : p ? p.oneWayMode : 'copy';
+  $('pMoveOnce').checked = !!p?.moveSource && p.oneWayMode === 'upload-once';
   $('pConflict').value = p ? p.conflict : 'keep-both';
   $('pFollow').checked = p ? p.followLinks : false;
   $('pHard').checked = p ? p.preserveHardlinks : false;
   $('pSubfolders').checked = !p?.skipSubfolders;
   $('pSystem').checked = !p?.syncTempFiles;
-  $('pMove').checked = !!p?.moveSource;
   $('pMovePermanent').checked = !!p?.deleteSourcePermanently;
   $('pTrashDays').value = p?.trashDays || 0;
   $('pInclude').value = (p?.include || []).join('\n');
   $('pIgnore').value = (p?.ignore || []).join('\n');
+  $('pTry').value = '';
+  tree.exclude = [...(p?.excludeFolders || [])];
   checkFilters();
   msg('pairMsg', ''); pairVisibility();
   $('pairDlg').showModal();
+  loadTree();
+}
+
+// formPair is the pair as the form shows it now.
+function formPair() {
+  let mode = $('pMode').value, move = false;
+  if (mode === 'move') {
+    move = true;
+    mode = $('pDirection').value === 'upload' && $('pMoveOnce').checked ? 'upload-once' : 'copy';
+  }
+  return { ...(editing || {}),
+    id: editing ? editing.id : '', paused: editing ? editing.paused : false,
+    uploadFiles: editing?.uploadFiles ?? 0, downloadFiles: editing?.downloadFiles ?? 0,
+    transport: $('pTransport').value, connectionId: $('pConnection').value,
+    name: $('pName').value.trim(), local: $('pLocal').value.trim(), remote: $('pRemote').value.trim(),
+    direction: $('pDirection').value, oneWayMode: mode, conflict: $('pConflict').value,
+    followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
+    skipSubfolders: !$('pSubfolders').checked, syncTempFiles: !$('pSystem').checked,
+    moveSource: move, deleteSourcePermanently: move && $('pMovePermanent').checked,
+    trashDays: Math.max(0, Math.round(Number($('pTrashDays').value) || 0)),
+    include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value),
+    excludeFolders: [...tree.exclude] };
 }
 
 async function savePair(ev) {
@@ -482,17 +635,7 @@ async function savePair(ev) {
     msg('pairMsg', 'Save a connection for this protocol first.', 'err');
     return;
   }
-  const p = { ...(editing || {}),
-    id: editing ? editing.id : '', paused: editing ? editing.paused : false,
-    uploadFiles: editing?.uploadFiles ?? 0, downloadFiles: editing?.downloadFiles ?? 0,
-    transport: $('pTransport').value, connectionId: $('pConnection').value,
-    name: $('pName').value.trim(), local: $('pLocal').value.trim(), remote: $('pRemote').value.trim(),
-    direction: $('pDirection').value, oneWayMode: $('pMode').value, conflict: $('pConflict').value,
-    followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
-    skipSubfolders: !$('pSubfolders').checked, syncTempFiles: !$('pSystem').checked,
-    moveSource: $('pMove').checked, deleteSourcePermanently: $('pMove').checked && $('pMovePermanent').checked,
-    trashDays: Math.max(0, Math.round(Number($('pTrashDays').value) || 0)),
-    include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value) };
+  const p = formPair();
   if (!checkFilters()) return;
   if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&
       !confirm('Mirror mode moves files to trash on the destination when the source does not have them. Continue?')) return;
@@ -618,11 +761,21 @@ $('addPair').onclick = () => openPair(null);
 $('syncAll').onclick = () => act('sync-all', {});
 $('pairCancel').onclick = () => $('pairDlg').close();
 $('pairForm').addEventListener('submit', savePair);
-$('pDirection').onchange = pairVisibility;
-$('pMode').onchange = moveVisibility;
-$('pMove').onchange = moveChanged;
+$('pDirection').onchange = () => {
+  const wasDownload = tree.download;
+  pairVisibility();
+  tree.download = $('pDirection').value === 'download';
+  if (wasDownload !== tree.download) loadTree();
+};
+$('pMode').onchange = modeChanged;
 $('pMovePermanent').onchange = moveVisibility;
-$('pTransport').onchange = () => pairConnections('');
+$('pTransport').onchange = () => { pairConnections(''); if (tree.download) loadTree(); };
+$('pConnection').onchange = () => { if (tree.download) loadTree(); };
+$('pLocal').addEventListener('change', () => { if (!tree.download) loadTree(); });
+$('pRemote').addEventListener('change', () => { if (tree.download) loadTree(); });
+$('pSubfolders').onchange = async () => { await restate(); renderTree(); };
+$('pSystem').addEventListener('change', patternsChanged);
+$('pTry').addEventListener('input', tryName);
 $('pLocalBrowse').onclick = () => openBrowse('local');
 $('pRemoteBrowse').onclick = () => openBrowse('remote');
 for (const id of ['logDay', 'logPair', 'logLevel']) $(id).addEventListener('change', logLinks);
@@ -636,6 +789,7 @@ $('browseSelect').onclick = () => {
   $(browse.kind === 'local' ? 'pLocal' : 'pRemote').value = browse.path;
   if (browse.kind === 'local' && !$('pName').value) $('pName').value = browse.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
   $('browseDlg').close();
+  if ((browse.kind === 'remote') === !!tree.download) loadTree();
 };
 for (const id of ['srvUrl', 'srvUser', 'srvPass', 'srvLimit', 'srvProxy', 'srvProxyHost', 'srvProxyPort', 'srvProxyUser', 'srvProxyPass']) $(id).addEventListener('input', () => { srvDirty = true; });
 $('srvProxy').addEventListener('change', () => { $('srvProxyManual').hidden = $('srvProxy').value !== 'manual'; });
@@ -716,3 +870,5 @@ function checkFilters() {
 }
 $('pInclude').addEventListener('input', checkFilters);
 $('pIgnore').addEventListener('input', checkFilters);
+$('pInclude').addEventListener('input', patternsChanged);
+$('pIgnore').addEventListener('input', patternsChanged);
