@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"syscall"
 
 	"github.com/lxn/walk"
 	ui "github.com/lxn/walk/declarative"
@@ -111,24 +112,48 @@ func (n *navRail) attach(window *walk.MainWindow) {
 // fitHeader widens the rail when the logo and the app name need more than
 // railWidth, so the name is never cut. Run it again after a DPI change.
 func (n *navRail) fitHeader() {
-	canvas, err := n.control.CreateCanvas()
-	if err != nil {
-		return
-	}
-	defer canvas.Dispose()
 	dpi := n.control.DPI()
-	text, _, err := canvas.MeasureTextPixels("FolderSync", n.title, walk.Rectangle{Width: 4096, Height: 4096},
-		walk.TextSingleLine|walk.TextNoPrefix)
-	if err != nil {
+	text := titleWidth("FolderSync", dpi)
+	if text <= 0 {
 		return
 	}
-	need := 2*scalePixels(20, dpi) + text.Width + scalePixels(4, dpi) // side padding, border and slack
+	need := 2*scalePixels(20, dpi) + text + scalePixels(4, dpi) // side padding, border and slack
 	if n.logo.at(dpi, contentInk) != nil {
 		need += n.logo.size.Width + scalePixels(8, dpi)
 	}
 	width := max(railWidth, (need*96+dpi-1)/dpi)
 	n.control.SetMinMaxSize(walk.Size{Width: width}, walk.Size{Width: width})
 	n.control.RequestLayout()
+}
+
+// titleWidth is the width in pixels of text in the 16 pt title font at dpi.
+// walk's MeasureTextPixels goes through a metafile and returns the bounds.
+func titleWidth(text string, dpi int) int {
+	var lf win.LOGFONT
+	lf.LfHeight = -int32(win.MulDiv(16, int32(dpi), 72))
+	if uiStrongBold {
+		lf.LfWeight = win.FW_BOLD
+	}
+	face, err := syscall.UTF16FromString(titleFamily())
+	if err != nil || len(face) > len(lf.LfFaceName) {
+		return 0
+	}
+	copy(lf.LfFaceName[:], face)
+	font := win.CreateFontIndirect(&lf)
+	if font == 0 {
+		return 0
+	}
+	defer win.DeleteObject(win.HGDIOBJ(font))
+	dc := win.CreateCompatibleDC(0)
+	defer win.DeleteDC(dc)
+	old := win.SelectObject(dc, win.HGDIOBJ(font))
+	defer win.SelectObject(dc, old)
+	chars, _ := syscall.UTF16FromString(text)
+	var size win.SIZE
+	if !win.GetTextExtentPoint32(dc, &chars[0], int32(len(chars)-1), &size) {
+		return 0
+	}
+	return int(size.CX)
 }
 
 func (n *navRail) CurrentIndex() int { return n.current }
