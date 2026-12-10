@@ -17,8 +17,10 @@ const RegexPrefix = "re:"
 // relative to the pair folder and use / on every system.
 type Filter struct {
 	include, ignore []*regexp.Regexp
+	ignoreLines     []string         // the Ignore lines, for IgnoredBy
 	topOnly         bool             // files directly in the pair folder only
 	system          []*regexp.Regexp // TempPatterns, when the pair skips them
+	folders         []string         // excluded folders, in folderKey form
 }
 
 // FilterLines splits a multi-line box into pattern lines. Blank lines and
@@ -56,6 +58,7 @@ func NewFilter(include, ignore []string) (*Filter, error) {
 			*list.out = append(*list.out, re)
 		}
 	}
+	f.ignoreLines = ignore
 	return f, nil
 }
 
@@ -141,7 +144,7 @@ func (f *Filter) Skip(rel string, dir bool) bool {
 	if f.topOnly && strings.Contains(rel, "/") {
 		return true
 	}
-	if matchAny(f.ignore, rel) || matchAny(f.system, rel) {
+	if matchAny(f.ignore, rel) || matchAny(f.system, rel) || f.excludedFolder(rel) {
 		return true
 	}
 	return !dir && len(f.include) > 0 && !matchAny(f.include, rel)
@@ -152,7 +155,7 @@ func (f *Filter) Ignored(rel string) bool {
 	if f == nil {
 		return false
 	}
-	if f.topOnly && strings.Contains(rel, "/") {
+	if f.topOnly && strings.Contains(rel, "/") || f.excludedFolder(rel) {
 		return true
 	}
 	for p := rel; p != "." && p != "/" && p != ""; p = path.Dir(p) {
@@ -204,13 +207,18 @@ func mustPattern(line string) string {
 // every folder gets a nil filter.
 func PairFilter(p Pair) (*Filter, error) {
 	f, err := NewFilter(p.Include, p.Ignore)
-	if err != nil || !p.SkipSubfolders && p.SyncTempFiles {
+	if err != nil || !p.SkipSubfolders && p.SyncTempFiles && len(p.ExcludeFolders) == 0 {
 		return f, err
 	}
 	if f == nil {
 		f = &Filter{}
 	}
 	f.topOnly = p.SkipSubfolders
+	for _, folder := range p.ExcludeFolders {
+		if clean, err := CleanFolder(folder); err == nil {
+			f.folders = append(f.folders, folderKey(clean))
+		}
+	}
 	if !p.SyncTempFiles {
 		f.system = systemFilter
 	}
