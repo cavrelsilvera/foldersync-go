@@ -32,10 +32,17 @@ const (
 	// of every size are pipelined.
 	PipelineThreshold = 1 << 20
 	packetSize        = 32 << 10
-	pipelineRequests  = 64
+	// pipelineRequests is the read window and the starting upload window.
+	// Reads gain nothing from more: the SSH library grants servers a fixed
+	// 2 MiB receive window per channel.
+	pipelineRequests = 64
+	// An upload widens its window up to uploadRequests packets (16 MiB) while
+	// the server keeps up. A server that grants a smaller SSH window holds
+	// the extra packets back through flow control, which costs nothing.
+	uploadRequests = 512
 	// This bound is part of the upload partial file format: only the last
 	// pipelineWindow bytes of a partial can contain holes.
-	pipelineWindow = pipelineRequests * packetSize
+	pipelineWindow = uploadRequests * packetSize
 	statVFSWait    = 10 * time.Second
 )
 

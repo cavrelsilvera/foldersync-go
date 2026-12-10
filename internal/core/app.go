@@ -495,13 +495,16 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	if mode.automatic() {
 		runLabel = "automatic sync"
 	}
-	if !mode.automatic() || sum.Uploaded+sum.Downloaded+sum.DeletedLocal+sum.DeletedRemote+sum.Conflicts+sum.Warnings+sum.Errors+sum.Waiting > 0 {
+	if !mode.automatic() || sum.Uploaded+sum.Downloaded+sum.DeletedLocal+sum.DeletedRemote+sum.Conflicts+sum.Warnings+sum.Errors+sum.Waiting+sum.Renamed > 0 {
 		waiting := ""
 		if sum.Waiting > 0 {
 			waiting = fmt.Sprintf(", %d still being written", sum.Waiting)
 		}
 		if sum.SourcesMoved > 0 {
 			waiting += fmt.Sprintf(", %d originals moved", sum.SourcesMoved)
+		}
+		if sum.Renamed > 0 {
+			waiting += fmt.Sprintf(", %d renamed on the server", sum.Renamed)
 		}
 		a.Log(pair.Name, "info", fmt.Sprintf("%s finished: %d up, %d down, %d deleted, %d conflicts, %d errors%s%s",
 			runLabel, sum.Uploaded, sum.Downloaded, sum.DeletedLocal+sum.DeletedRemote, sum.Conflicts, sum.Errors, waiting,

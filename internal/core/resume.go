@@ -211,7 +211,7 @@ func (r *run) uploadTemp(rel, dir string, f *os.File, size int64, date time.Time
 // for deletion once uploads to the server no longer resume.
 func (r *run) abandonResumePartials(dir, rel string, size int64, date time.Time) {
 	version := fmt.Sprintf("%d:%d", size, date.UnixNano())
-	for _, kind := range []string{"upload", "upload-window512k-v1", uploadPartialKind} {
+	for _, kind := range append([]string{uploadPartialKind}, olderUploadPartialKinds...) {
 		p := path.Join(dir, r.resumeName(kind, rel, version))
 		if entry, err := r.c.Stat(r.ctx, p); err == nil && !entry.IsDir {
 			r.touchPartial(path.Base(p))
@@ -221,10 +221,13 @@ func (r *run) abandonResumePartials(dir, rel string, size int64, date time.Time)
 }
 
 // uploadPartialKind names the current partial format: holes are possible
-// only in the last 2 MiB. Older executables resume closer to the end, so a
+// only in the last 16 MiB. Older executables resume closer to the end, so a
 // partial gets a new identity whenever that distance grows, and an older
 // executable cannot publish one with an unfinished window.
-const uploadPartialKind = "upload-window2m-v2"
+const uploadPartialKind = "upload-window16m-v3"
+
+// olderUploadPartialKinds have their holes inside the current window, newest first.
+var olderUploadPartialKinds = []string{"upload-window2m-v2", "upload-window512k-v1", "upload"}
 
 func (r *run) uploadPartialPath(dir, rel string, size int64, date time.Time) (string, error) {
 	version := fmt.Sprintf("%d:%d", size, date.UnixNano())
@@ -234,7 +237,7 @@ func (r *run) uploadPartialPath(dir, rel string, size int64, date time.Time) (st
 		return tmp, nil
 	}
 	// A partial of an older format has its holes inside the current window.
-	for _, kind := range []string{"upload-window512k-v1", "upload"} {
+	for _, kind := range olderUploadPartialKinds {
 		oldName := r.resumeName(kind, rel, version)
 		old := path.Join(dir, oldName)
 		entry, err := r.c.Stat(r.ctx, old)

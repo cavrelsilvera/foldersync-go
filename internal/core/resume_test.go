@@ -18,8 +18,8 @@ import (
 )
 
 // uploadReplay is the window an upload sends again before the end of a partial.
-const uploadReplay = 2 << 20
-const interruptionOffset = 3<<20 + 96<<10
+const uploadReplay = 16 << 20
+const interruptionOffset = 17<<20 + 96<<10
 
 type interruptedReader struct{ io.Reader }
 
@@ -78,8 +78,8 @@ func checkResumedTransfers(t *testing.T, changeSource bool) {
 	pair := config.Pair{ID: "resume", Local: e.local, Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirTwoWay}
 	local := e.locPath("upload.bin")
 	nas := filepath.Join(root, "download.bin")
-	upload := bytes.Repeat([]byte("local upload\n"), 330_000)
-	download := bytes.Repeat([]byte("NAS download\n"), 330_000)
+	upload := bytes.Repeat([]byte("local upload\n"), 1_500_000)
+	download := bytes.Repeat([]byte("NAS download\n"), 1_500_000)
 	date := time.Date(2020, 4, 7, 12, 30, 5, 0, time.UTC)
 	for name, data := range map[string][]byte{local: upload, nas: download} {
 		if err := os.WriteFile(name, data, 0o644); err != nil {

@@ -41,3 +41,7 @@ func Volume(path string) string {
 // IsSharingViolation reports whether err means another program holds the file.
 // Only Windows has that state.
 func IsSharingViolation(err error) bool { return false }
+
+// OpenSource opens a file to send it. Unix has no sharing modes, so a file
+// still being written is caught when it changes during the transfer.
+func OpenSource(path string) (*os.File, error) { return os.Open(path) }

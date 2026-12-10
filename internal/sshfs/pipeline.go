@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 
@@ -13,8 +14,24 @@ import (
 
 // Both directions keep a sliding window of SFTP requests in flight: a new
 // request goes out as soon as the oldest one is answered, so the link never
-// idles for a round trip. The window is at most pipelineRequests packets,
-// and a file smaller than that simply uses fewer.
+// idles for a round trip. Reads keep pipelineRequests packets in flight. An
+// upload starts there and widens to about one second of its measured speed,
+// up to uploadRequests packets, so a fast link with a long round trip fills
+// up while a slow one never queues more than a second of data, and pausing
+// stays quick. A file smaller than the window simply uses fewer packets.
+
+// uploadWindow returns how many packets an upload keeps in flight after it
+// confirmed bytes in elapsed time.
+func uploadWindow(bytes int64, elapsed time.Duration) int {
+	if elapsed <= 0 {
+		return pipelineRequests
+	}
+	perSecond := float64(bytes) / elapsed.Seconds()
+	return int(min(max(perSecond/packetSize, pipelineRequests), uploadRequests))
+}
+
+// windowSample is how often an upload measures its speed.
+const windowSample = 250 * time.Millisecond
 
 var packets = sync.Pool{New: func() any {
 	b := make([]byte, packetSize)
@@ -33,6 +50,8 @@ type sentPacket struct {
 func writeWindow(ctx context.Context, f *sftp.File, p string, source io.Reader, offset, size int64, limit *remote.Limiter, report func(int64)) (int64, error) {
 	confirmed := offset
 	var pending []sentPacket
+	window := pipelineRequests
+	markTime, markBytes := time.Now(), offset
 	settle := func() error {
 		head := pending[0]
 		pending = pending[1:]
@@ -45,6 +64,10 @@ func writeWindow(ctx context.Context, f *sftp.File, p string, source io.Reader, 
 		if report != nil {
 			report(confirmed)
 		}
+		if now := time.Now(); now.Sub(markTime) >= windowSample {
+			window = uploadWindow(confirmed-markBytes, now.Sub(markTime))
+			markTime, markBytes = now, confirmed
+		}
 		return nil
 	}
 	var failed error
@@ -53,10 +76,11 @@ func writeWindow(ctx context.Context, f *sftp.File, p string, source io.Reader, 
 		if failed = limit.Wait(ctx, want); failed != nil {
 			break
 		}
-		if len(pending) == pipelineRequests {
-			if failed = settle(); failed != nil {
-				break
-			}
+		for len(pending) >= window && failed == nil {
+			failed = settle()
+		}
+		if failed != nil {
+			break
 		}
 		buf := packets.Get().(*[]byte)
 		n, err := io.ReadFull(source, (*buf)[:want])

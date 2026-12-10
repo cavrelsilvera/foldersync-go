@@ -32,6 +32,7 @@ type Summary struct {
 	Downloaded      int  `json:"downloaded"`
 	DeletedLocal    int  `json:"deletedLocal"`
 	DeletedRemote   int  `json:"deletedRemote"`
+	Renamed         int  `json:"renamed,omitempty"` // server copies renamed to follow a local rename
 	Conflicts       int  `json:"conflicts"`
 	Warnings        int  `json:"warnings"`
 	Errors          int  `json:"errors"`
@@ -62,6 +63,7 @@ const (
 	kDelLocal
 	kDelRemote
 	kResolve // both sides differ from the last synced state, or no state exists
+	kRename  // a delivered file was renamed locally; rename the server copy to match
 )
 
 func localChanged(l *litem, s *store.Rec) bool  { return l.Size != s.LSize || l.Mtime != s.LMtime }
@@ -168,11 +170,12 @@ type deferredDeletion struct {
 }
 
 type fileAction struct {
-	rel string
-	k   kind
-	l   *litem
-	r   *ritem
-	s   *store.Rec
+	rel  string
+	k    kind
+	l    *litem
+	r    *ritem
+	s    *store.Rec
+	from string // kRename: the old path, whose server copy r and record s describe
 }
 
 type run struct {
@@ -354,7 +357,11 @@ func (r *run) execute() error {
 	}
 	sort.Strings(paths)
 
-	var files []fileAction
+	files := r.localRenames(paths, ls.items, rs.items, state)
+	renamed := map[string]bool{}
+	for _, a := range files {
+		renamed[a.rel], renamed[a.from] = true, true
+	}
 	var dirs []string
 	delLocal, delRemote, tracked, localFiles, remoteFiles := 0, 0, 0, 0, 0
 	for _, s := range state {
@@ -374,6 +381,16 @@ func (r *run) execute() error {
 		}
 		if v, ok := state[rel]; ok {
 			s = &v
+		}
+		if renamed[rel] {
+			if l != nil {
+				r.sum.Files++
+				localFiles++
+			}
+			if ri != nil {
+				remoteFiles++
+			}
+			continue
 		}
 		if l != nil && ri != nil && l.IsDir != ri.IsDir {
 			r.warn("skipped %s: it is a folder on one side and a file on the other", rel)
@@ -409,7 +426,7 @@ func (r *run) execute() error {
 			delRemote++
 		}
 		if k != kNone {
-			files = append(files, fileAction{rel, k, l, ri, s})
+			files = append(files, fileAction{rel: rel, k: k, l: l, r: ri, s: s})
 		}
 	}
 	// Safety stop: a run that would trash most of one side needs a person's
@@ -559,6 +576,9 @@ func (r *run) startWorkers(workers *sync.WaitGroup, jobs chan fileAction, count 
 // errChangedDuringUpload means the source was still being written while it uploaded.
 var errChangedDuringUpload = errors.New("the file changed during the upload; it will be sent again on the next run")
 
+// errGoneDuringUpload means the source was renamed or deleted while it uploaded.
+var errGoneDuringUpload = errors.New("the file was renamed or deleted during the upload")
+
 // fileStillBeingWritten reports an upload that met a file another program
 // still has open for writing, or that changed while it was sent.
 func fileStillBeingWritten(err error) bool {
@@ -587,6 +607,10 @@ func (r *run) applyFile(a fileAction) {
 		r.info("waiting for %s to finish writing; it uploads once the file is closed", a.rel)
 		return
 	}
+	if err != nil && r.ctx.Err() == nil && errors.Is(err, errGoneDuringUpload) {
+		r.info("%s was renamed or deleted while it uploaded, so it was not published; the next run picks up the change", a.rel)
+		return
+	}
 	if err != nil && r.ctx.Err() == nil {
 		r.mu.Lock()
 		r.sum.Errors++
@@ -610,6 +634,8 @@ func (r *run) applyOnce(a fileAction) (err error) {
 		err = r.delRemote(a.rel, *a.r)
 	case kResolve:
 		err = r.resolve(a.rel, *a.l, *a.r, a.s)
+	case kRename:
+		err = r.renameRemote(a)
 	}
 	return err
 }
@@ -650,7 +676,7 @@ func (r *run) checkLocal(rel string, expect *litem) (os.FileInfo, error) {
 // into place. expect is the server copy the scan saw (nil when there was none).
 func (r *run) upload(rel string, expect *ritem) (result error) {
 	abs := r.abs(rel)
-	f, err := os.Open(abs)
+	f, err := fsx.OpenSource(abs)
 	if err != nil {
 		return fmt.Errorf("could not open the local source file: %w", err)
 	}
@@ -694,6 +720,10 @@ func (r *run) upload(rel string, expect *ritem) (result error) {
 		return err
 	}
 	fi2, err := os.Stat(abs)
+	if os.IsNotExist(err) {
+		r.c.Delete(r.ctx, tmp)
+		return errGoneDuringUpload
+	}
 	if err != nil || !os.SameFile(fi1, fi2) || fi2.Size() != fi1.Size() || !fi2.ModTime().Equal(fi1.ModTime()) {
 		r.c.Delete(r.ctx, tmp)
 		return errChangedDuringUpload

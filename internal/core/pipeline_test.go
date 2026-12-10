@@ -20,7 +20,7 @@ import (
 	"foldersync/internal/sshfs"
 )
 
-const missingPacket = 2 << 20
+const missingPacket = 17 << 20
 const disconnectFileSize = missingPacket + (128 << 10) + 137
 
 // Hold an earlier packet until the last packet of the same file reaches disk

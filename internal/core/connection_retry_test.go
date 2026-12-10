@@ -68,10 +68,15 @@ func openTestRoot(t *testing.T, dir string) testSFTPFiles {
 
 func writeLargeFiles(t *testing.T, e *env, count int) map[string][]byte {
 	t.Helper()
+	return writeFilesOfSize(t, e, count, 4*sshfs.PipelineThreshold+1234)
+}
+
+func writeFilesOfSize(t *testing.T, e *env, count, size int) map[string][]byte {
+	t.Helper()
 	files := make(map[string][]byte, count)
 	for i := range count {
 		rel := fmt.Sprintf("DOC_PRT.7z.%03d", i+1)
-		data := bytes.Repeat([]byte{byte('a' + i)}, 4*sshfs.PipelineThreshold+1234)
+		data := bytes.Repeat([]byte{byte('a' + i)}, size)
 		if err := os.WriteFile(e.locPath(rel), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +104,7 @@ func TestSFTPRunReconnectsAfterTheSessionDrops(t *testing.T) {
 		h.FilePut = hookedSFTPWriter{files, func(n int) error {
 			// Drop the first session once one of the three files is past the
 			// window that a resumed upload sends again.
-			if written.Add(int64(n)) > 9*sshfs.PipelineThreshold && dropped.CompareAndSwap(false, true) {
+			if written.Add(int64(n)) > 54*sshfs.PipelineThreshold && dropped.CompareAndSwap(false, true) {
 				conn.Close()
 			}
 			return nil
@@ -110,7 +115,8 @@ func TestSFTPRunReconnectsAfterTheSessionDrops(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	want := writeLargeFiles(t, e, 6)
+	// Each file is longer than the 16 MiB a resumed upload sends again.
+	want := writeFilesOfSize(t, e, 6, 20*sshfs.PipelineThreshold+1234)
 	pair := config.Pair{ID: "reconnect", Local: e.local, Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirUpload, UploadFiles: 3}
 	var mu sync.Mutex
 	var log []string

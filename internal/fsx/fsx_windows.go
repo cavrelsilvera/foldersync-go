@@ -62,3 +62,29 @@ func IsSharingViolation(err error) bool {
 	var en syscall.Errno
 	return errors.As(err, &en) && (en == 32 || en == 33)
 }
+
+// OpenSource opens a file to send it. It fails with a sharing violation while
+// another program has the file open for writing, such as an archiver that
+// fills a volume and writes its header last. The returned handle shares
+// reading, writing and deleting, so FolderSync never stops that program from
+// writing, renaming or removing the file during the transfer.
+func OpenSource(path string) (*os.File, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	check, err := windows.CreateFile(p, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	windows.CloseHandle(check)
+	h, err := windows.CreateFile(p, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}

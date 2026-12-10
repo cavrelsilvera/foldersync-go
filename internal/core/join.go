@@ -64,6 +64,9 @@ func (r *run) takeLocalChanges() {
 		r.mu.Unlock()
 		return
 	}
+	renames := r.renamePairs(ls.items, r.join.remote, r.join.state, func(rel string) bool {
+		return isBlocked(r.join.blocked, rel) || isBlocked(ls.blocked, rel)
+	})
 	for rel, l := range ls.items {
 		if l.IsDir || r.join.handled[rel] || isBlocked(r.join.blocked, rel) || isBlocked(ls.blocked, rel) {
 			continue
@@ -82,8 +85,11 @@ func (r *run) takeLocalChanges() {
 		if decide(r.pair, &l, ri, s) != kUpload {
 			continue
 		}
+		if _, ok := renames[rel]; ok {
+			continue // the follow-up run renames the server copy instead
+		}
 		r.join.handled[rel] = true
-		a := fileAction{rel, kUpload, &l, ri, s}
+		a := fileAction{rel: rel, k: kUpload, l: &l, r: ri, s: s}
 		r.join.queue = append(r.join.queue, a)
 		added = append(added, a)
 	}
