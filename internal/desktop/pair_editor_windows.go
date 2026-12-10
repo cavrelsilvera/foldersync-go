@@ -719,7 +719,7 @@ func alwaysSkipped() string {
 
 func (p *pairEditor) transferPage() ui.TabPage {
 	return ui.TabPage{Title: "Transfers", Layout: ui.HBox{Margins: ui.Margins{Left: 14, Top: 12, Right: 14, Bottom: 12}, Spacing: 16}, Children: []ui.Widget{
-		ui.Composite{Layout: ui.VBox{MarginsZero: true, Spacing: 10}, StretchFactor: 1, Children: []ui.Widget{
+		ui.Composite{Layout: ui.VBox{MarginsZero: true, Spacing: 10}, StretchFactor: 1, MinSize: ui.Size{Width: 460}, Children: []ui.Widget{
 			ui.GroupBox{Title: "Files at a time (SFTP and FTP)", Layout: ui.Grid{Columns: 2, Spacing: 8}, Children: []ui.Widget{
 				ui.Label{Text: "Simultaneous uploads", Row: 0},
 				ui.ComboBox{AssignTo: &p.uploadFiles, Model: transferChoices(), Row: 0, Column: 1, ToolTipText: "Automatic sends small files several at once and measures whether a second large file raises the total speed. A number fixes how many files upload at once."},

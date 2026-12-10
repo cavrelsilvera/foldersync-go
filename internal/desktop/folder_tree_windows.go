@@ -646,6 +646,9 @@ func (t *folderTree) summary() string {
 	if total == 0 {
 		return ""
 	}
+	if !t.enabled {
+		return "Only files directly in the pair folder sync"
+	}
 	text := fmt.Sprintf("Syncing %d of %d folders", synced, total)
 	if known && synced > 0 {
 		text += " · " + core.FormatSize(max(0, size))
