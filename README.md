@@ -323,13 +323,13 @@ URL supplied to the command is tested without sending the saved credentials.
 
 ## Third-party notices
 
-The Windows app uses the Inter typeface by Rasmus Andersson
-(https://rsms.me/inter), version 4.1, under the SIL Open Font License 1.1. Its
-Regular and SemiBold files are built into `foldersync.exe` and registered for
-FolderSync's own windows only; nothing is installed. If Windows refuses them,
-the app uses Segoe UI.
+The Windows app bundles no fonts. Settings > Interface font picks one the
+computer already has: Segoe UI (the default), Segoe UI Variable, Bahnschrift,
+Calibri, Tahoma, Verdana or Arial, plus Inter, Noto Sans, Source Sans 3,
+IBM Plex Sans or Open Sans where installed. A saved font that is missing falls
+back to Segoe UI.
 
-`internal/notices/THIRD_PARTY_NOTICES.txt` holds the full licences of Inter, the
+`internal/notices/THIRD_PARTY_NOTICES.txt` holds the full licences of the
 Go runtime and the Go modules in the builds. The build copies it next to the
 executables, and Settings > About > Third-party notices shows it in the app.
 When a module is added or updated, refresh that file.
