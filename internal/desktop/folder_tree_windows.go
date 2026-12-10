@@ -57,7 +57,7 @@ type folderTree struct {
 	focus   int
 	exclude []string
 	// source lists one level; pair is the pair as edited now.
-	source  func(ctx context.Context, rel string) ([]core.Subfolder, error)
+	source  func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error)
 	pair    func() config.Pair
 	sizes   bool // count sizes (local source only)
 	enabled bool // false while Include subfolders is off
@@ -131,8 +131,9 @@ func (t *folderTree) load(root string) {
 		return
 	}
 	t.refresh()
+	pair := t.pair() // read the controls here, on the UI thread
 	go func() {
-		rows, err := t.source(t.ctx, "")
+		rows, err := t.source(t.ctx, pair, "")
 		t.control.Synchronize(func() {
 			if t.control.IsDisposed() || !t.current(gen) {
 				return
@@ -205,8 +206,9 @@ func (t *folderTree) toggleOpen(node *treeNode) {
 		t.mu.Lock()
 		gen := t.gen
 		t.mu.Unlock()
+		pair := t.pair()
 		go func() {
-			rows, err := t.source(t.ctx, node.row.Rel)
+			rows, err := t.source(t.ctx, pair, node.row.Rel)
 			t.control.Synchronize(func() {
 				if t.control.IsDisposed() || !t.current(gen) {
 					return
