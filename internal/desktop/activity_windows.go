@@ -62,7 +62,7 @@ func (p *activityPage) page() ui.TabPage {
 			ui.Label{Text: "Pair"},
 			ui.ComboBox{AssignTo: &p.pairs, Model: []string{"All pairs"}, OnCurrentIndexChanged: p.filtersChanged, MinSize: ui.Size{Width: 124}},
 			ui.CheckBox{AssignTo: &p.problems, Text: "Warnings and errors", OnCheckedChanged: p.filtersChanged},
-			ui.LineEdit{AssignTo: &p.search, CueBanner: "Find in displayed entries", MinSize: ui.Size{Width: 130}, OnTextChanged: p.applyEntries},
+			ui.LineEdit{AssignTo: &p.search, CueBanner: "Find in displayed entries", MinSize: ui.Size{Width: 120}, OnTextChanged: p.applyEntries},
 			ui.HSpacer{},
 			ui.PushButton{AssignTo: &p.reload, Text: "Refresh", OnClicked: func() { p.refresh(false) }},
 			ui.PushButton{AssignTo: &p.export, Text: "Save log…", Font: primaryFont, OnClicked: p.exportLog},

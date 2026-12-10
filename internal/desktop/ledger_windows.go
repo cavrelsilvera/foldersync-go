@@ -35,10 +35,10 @@ func newLedger(cell func(row, col int) ledgerCell) *ledger {
 	// walk.NewFont hands out one shared, cached font per family and size,
 	// also used by every dialog. Never dispose these: the other controls
 	// would be left with a deleted font and fall back to the System font.
-	l.body, _ = walk.NewFont("Segoe UI", 10, 0)
-	l.strong, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
-	l.caption, _ = walk.NewFont("Segoe UI", 9, 0)
-	l.link, _ = walk.NewFont("Segoe UI", 10, walk.FontUnderline)
+	l.body, _ = walk.NewFont(uiFamily, 10, 0)
+	l.strong, _ = walk.NewFont(uiSemibold, 10, 0)
+	l.caption, _ = walk.NewFont(uiFamily, 9, 0)
+	l.link, _ = walk.NewFont(uiFamily, 10, walk.FontUnderline)
 	return l
 }
 

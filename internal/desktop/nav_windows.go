@@ -68,8 +68,8 @@ func (n *navRail) attach(window *walk.MainWindow) {
 	for _, page := range n.pages {
 		clipChildren(page.Handle())
 	}
-	n.body, _ = walk.NewFont("Segoe UI", 10, 0)
-	n.strong, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
+	n.body, _ = walk.NewFont(uiFamily, 10, 0)
+	n.strong, _ = walk.NewFont(uiSemibold, 10, 0)
 	n.title, _ = walk.NewFont(titleFamily(), 16, 0)
 	n.control.Disposing().Attach(func() {
 		n.logo.dispose()

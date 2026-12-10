@@ -87,9 +87,9 @@ func TestMoveSourceAfterTransfer(t *testing.T) {
 			if !exists(src("in")) {
 				t.Error("the source folder was removed")
 			}
-			what := "Moved source to trash after "
+			what := "Moved original to trash: "
 			if tc.permanent {
-				what = "Deleted source after "
+				what = "Deleted original: "
 			}
 			if !hasLog(e.logs, what) {
 				t.Errorf("no %q line: %v", what, e.logs)

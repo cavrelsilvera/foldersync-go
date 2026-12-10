@@ -190,7 +190,7 @@ func WhyLeftOut(p config.Pair, rel string) (string, error) {
 		if i < len(parts)-1 {
 			folder := strings.Join(parts[:i+1], "/")
 			if config.FolderExcluded(p.ExcludeFolders, folder) {
-				return "folder '" + name + "' is unticked", nil
+				return "folder '" + folder + "' is unticked", nil
 			}
 		}
 	}

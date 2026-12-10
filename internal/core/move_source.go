@@ -81,14 +81,11 @@ func (r *run) moveSource(rel string, d delivery) {
 	r.mu.Lock()
 	r.sum.SourcesMoved++
 	r.mu.Unlock()
-	what, after := "Moved source to trash", "upload"
+	what := "Moved original to trash"
 	if permanent {
-		what = "Deleted source"
+		what = "Deleted original"
 	}
-	if !d.upload {
-		after = "download"
-	}
-	r.info("%s after %s: %s", what, after, rel)
+	r.info("%s: %s", what, rel)
 }
 
 // verifyDelivery checks that the destination still holds the delivered file

@@ -75,10 +75,10 @@ func (c *pairCards) widgets() []ui.Widget {
 
 func (c *pairCards) attach() {
 	c.current = -1
-	c.fonts.name, _ = walk.NewFont("Segoe UI Semibold", 10, 0)
-	c.fonts.body, _ = walk.NewFont("Segoe UI", 9, 0)
-	c.fonts.strong, _ = walk.NewFont("Segoe UI Semibold", 9, 0)
-	c.fonts.caption, _ = walk.NewFont("Segoe UI", 8, 0)
+	c.fonts.name, _ = walk.NewFont(uiSemibold, 10, 0)
+	c.fonts.body, _ = walk.NewFont(uiFamily, 9, 0)
+	c.fonts.strong, _ = walk.NewFont(uiSemibold, 9, 0)
+	c.fonts.caption, _ = walk.NewFont(uiFamily, 8, 0)
 	c.fonts.mono, _ = walk.NewFont("Consolas", 9, 0)
 }
 
@@ -498,8 +498,8 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 		if i := indexOf(conflictModes, pair.Conflict); i >= 0 {
 			v.tags[1] = strings.ToLower(conflictLabels[i][:1]) + conflictLabels[i][1:]
 		}
-	} else if i := indexOf(oneWayModes, pair.OneWayMode); i >= 0 {
-		v.tags[1] = strings.ToLower(oneWayLabels[i][:1]) + oneWayLabels[i][1:]
+	} else if label := modeLabels[pairModeKey(pair.Pair)]; label != "" {
+		v.tags[1] = label
 	}
 	if pair.FollowLinks {
 		v.tags[2] = "follows links"

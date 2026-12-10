@@ -42,7 +42,7 @@ func TestPairEditorSavesRootRemoteOverFTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.dialog.Dispose()
-	p.transport.SetCurrentIndex(2)
+	p.selectProtocol(config.ProtocolFTP)
 	p.name.SetText("Airlocker out")
 	p.local.SetText(t.TempDir())
 	p.remote.SetText("/")
