@@ -35,7 +35,8 @@ type Summary struct {
 	Conflicts       int  `json:"conflicts"`
 	Warnings        int  `json:"warnings"`
 	Errors          int  `json:"errors"`
-	Waiting         int  `json:"waiting,omitempty"` // automatic uploads of files still being written
+	Waiting         int  `json:"waiting,omitempty"`      // automatic uploads of files still being written
+	SourcesMoved    int  `json:"sourcesMoved,omitempty"` // sources moved to trash or deleted after their transfer
 	Files           int  `json:"files"`
 	DeletesDeferred bool `json:"deletesDeferred,omitempty"`
 	deferredFiles   []deferredDeletion
@@ -202,9 +203,10 @@ type run struct {
 	uploading      map[*atomic.Int64]int64 // bytes sent and size of running uploads
 	fresh          map[string]string       // partials that replaced ones the server would not reopen
 	opts           runOptions
-	abandoned      []string      // server partials to delete at the end of the run
-	join           joinState     // local files that joined the running sync
-	done           chan struct{} // closed when the run ends
+	abandoned      []string            // server partials to delete at the end of the run
+	join           joinState           // local files that joined the running sync
+	done           chan struct{}       // closed when the run ends
+	delivered      map[string]delivery // files transferred and recorded this run, for Move source
 }
 
 // touch tells the watcher that the run itself changes a local path, so the
@@ -545,6 +547,11 @@ func (r *run) applyFile(a fileAction) {
 		return
 	}
 	err := r.applyRetrying(a)
+	// Only a plain upload or download that succeeded moves its source; a
+	// conflict resolution never does.
+	if d, ok := r.takeDelivered(a.rel); ok && err == nil && (a.k == kUpload || a.k == kDownload) {
+		r.moveSource(a.rel, d)
+	}
 	var full *OutOfSpaceError
 	if err != nil && r.ctx.Err() == nil && errors.As(err, &full) {
 		r.noteOutOfSpace(full, a.rel)
@@ -707,7 +714,17 @@ func (r *run) upload(rel string, expect *ritem) (result error) {
 		r.warn("%s: the SFTP server changed the modified date after publishing the file", rel)
 	}
 	r.transferDone(rel, true, fi1.Size(), progress, began)
-	return r.db.Put(r.pair.ID, rel, store.Rec{LSize: fi1.Size(), LMtime: fi1.ModTime().UnixNano(), RVer: st.Version()})
+	if err := r.db.Put(r.pair.ID, rel, store.Rec{LSize: fi1.Size(), LMtime: fi1.ModTime().UnixNano(), RVer: st.Version()}); err != nil {
+		return err
+	}
+	dateSet := sameDate(st, fi1.ModTime())
+	if !dateSet {
+		if saved, err := r.c.Stat(r.ctx, final); err == nil && saved.Version() == st.Version() {
+			dateSet = sameDate(saved, fi1.ModTime()) // the date record saved above
+		}
+	}
+	r.noteDelivered(rel, delivery{upload: true, size: fi1.Size(), source: fi1, version: st.Version(), mtime: fi1.ModTime(), dateSet: dateSet})
+	return nil
 }
 
 func (r *run) saveUploadDate(stamper remote.DateStamper, final string, mtime time.Time, uploaded remote.Entry) error {
@@ -817,7 +834,11 @@ func (r *run) download(rel string, expect *litem, rit ritem) (result error) {
 		return err
 	}
 	r.transferDone(rel, false, rit.Size, progress, began)
-	return r.db.Put(r.pair.ID, rel, store.Rec{LSize: fi.Size(), LMtime: fi.ModTime().UnixNano(), RVer: rit.Ver})
+	if err := r.db.Put(r.pair.ID, rel, store.Rec{LSize: fi.Size(), LMtime: fi.ModTime().UnixNano(), RVer: rit.Ver}); err != nil {
+		return err
+	}
+	r.noteDelivered(rel, delivery{size: rit.Size, version: rit.Ver, mtime: rit.Mtime})
+	return nil
 }
 
 // replaceFile renames tmp over dest. A virus scanner, an indexer or a cloud
@@ -1062,7 +1083,9 @@ func (r *run) resolve(rel string, l litem, ri ritem, s *store.Rec) error {
 	if err := r.download(rel, nil, ri); err != nil {
 		return err
 	}
-	return r.upload(copyRel, nil)
+	err := r.upload(copyRel, nil)
+	r.takeDelivered(copyRel) // a conflict copy never moves its source
+	return err
 }
 
 func (r *run) localWins(rel string, l litem, ri ritem) error {

@@ -124,6 +124,10 @@ type Pair struct {
 	Ignore            []string `json:"ignore,omitempty"`         // never these files
 	SkipSubfolders    bool     `json:"skipSubfolders,omitempty"` // only files directly in the pair folder
 	SyncTempFiles     bool     `json:"syncTempFiles,omitempty"`  // off "Skip temporary files" (*.tmp, *.temp)
+	// MoveSource moves the source file to trash after it is transferred and
+	// verified; one-way Copy or Upload each version once only.
+	MoveSource              bool `json:"moveSource,omitempty"`
+	DeleteSourcePermanently bool `json:"deleteSourcePermanently,omitempty"` // instead of moving it to trash
 }
 
 const MaxTransferFiles = 12
@@ -225,6 +229,12 @@ func (p *Pair) Normalize() error {
 	default:
 		return errors.New("unknown one-way mode " + p.OneWayMode)
 	}
+	if p.MoveSource && !p.CanMoveSource() {
+		return errors.New("moving the source after transfer works only with Upload only or Download only, in Copy or Upload each version once mode")
+	}
+	if !p.MoveSource {
+		p.DeleteSourcePermanently = false
+	}
 	switch p.Conflict {
 	case ConflictKeepBoth, ConflictNewest, ConflictLocal, ConflictRemote, ConflictSkip:
 	case "":
@@ -312,4 +322,11 @@ func (f *File) Update(fn func(*Config) error) error {
 	}
 	f.cfg = c
 	return nil
+}
+
+// CanMoveSource reports whether the pair's rules allow moving the source
+// after a transfer. Two-way and mirror would remove the copy the next run
+// compares against, so they never do.
+func (p Pair) CanMoveSource() bool {
+	return p.Direction != DirTwoWay && p.Direction != "" && p.OneWayMode != ModeMirror
 }

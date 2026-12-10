@@ -497,6 +497,9 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 		if sum.Waiting > 0 {
 			waiting = fmt.Sprintf(", %d still being written", sum.Waiting)
 		}
+		if sum.SourcesMoved > 0 {
+			waiting += fmt.Sprintf(", %d sources removed after transfer", sum.SourcesMoved)
+		}
 		a.Log(pair.Name, "info", fmt.Sprintf("%s finished: %d up, %d down, %d deleted, %d conflicts, %d errors%s%s",
 			runLabel, sum.Uploaded, sum.Downloaded, sum.DeletedLocal+sum.DeletedRemote, sum.Conflicts, sum.Errors, waiting,
 			sum.transferTotals()))

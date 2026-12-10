@@ -43,6 +43,7 @@ type env struct {
 	weakStat    bool // a file asked about right after its upload gets a weak ETag
 	props       bool // the NAS stores custom file properties
 	ignoreStamp bool // the NAS claims to accept a date record but discards it
+	failPuts    int  // this many uploads fail with a server error
 }
 
 func TestUploadOnceKeepsDeliveryHistoryWhenDestinationMoves(t *testing.T) {
@@ -86,6 +87,11 @@ func newEnv(t *testing.T) *env {
 	e.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, p, ok := r.BasicAuth(); !ok || u != "user" || p != "pass" {
 			w.WriteHeader(401)
+			return
+		}
+		if e.failPuts > 0 && r.Method == "PUT" {
+			e.failPuts--
+			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 		if e.ignoreStamp && r.Method == "PROPPATCH" {

@@ -122,6 +122,11 @@
           <option value="skip">Skip and report</option>
         </select></label>
     </div>
+    <div id="pMoveWrap">
+      <label class="check"><input type="checkbox" id="pMove"> <span id="pMoveText">After a file is uploaded and verified on the server, move the local copy to .fsync-trash</span></label>
+      <label class="check"><input type="checkbox" id="pMovePermanent"> Delete permanently instead of moving to trash</label>
+    </div>
+    <span id="pMoveNote" class="note">Moving the source after transfer is available with Upload only or Download only, in Copy or Upload each version once mode.</span>
     <label class="check"><input type="checkbox" id="pFollow"> Follow symbolic links and junctions</label>
     <label class="check"><input type="checkbox" id="pHard"> Keep hard links intact (write downloads in place)</label>
     <label class="check"><input type="checkbox" id="pSystem" checked> Skip temporary files (*.tmp, *.temp)</label>
