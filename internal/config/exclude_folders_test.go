@@ -14,6 +14,9 @@ func TestNormalizeExcludeFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"Music", "Photos/2019", "Videos/old"}
+	if runtime.GOOS != "windows" {
+		want = []string{"Music", "Photos/2019", "Videos/old", "photos/2019/raw"} // case counts here
+	}
 	if !slices.Equal(p.ExcludeFolders, want) {
 		t.Fatalf("got %q, want %q", p.ExcludeFolders, want)
 	}
@@ -21,6 +24,13 @@ func TestNormalizeExcludeFolders(t *testing.T) {
 		p := Pair{Local: t.TempDir(), Remote: "/x", Direction: DirUpload, ExcludeFolders: []string{bad}}
 		if err := p.Normalize(); err == nil {
 			t.Errorf("%q was accepted", bad)
+		}
+	}
+	// "-" and "." sort before "/", so a covered folder need not follow its parent.
+	for _, list := range [][]string{{"a", "a-b", "a/c"}, {"a", "a.b", "a/c"}} {
+		got, err := normalizeFolders(list)
+		if err != nil || !slices.Equal(got, list[:2]) {
+			t.Errorf("normalizeFolders(%q) = %q, %v", list, got, err)
 		}
 	}
 	if p := (Pair{}); p.ExcludeFolders != nil {

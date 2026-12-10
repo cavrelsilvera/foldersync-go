@@ -56,8 +56,9 @@ func normalizeFolders(list []string) ([]string, error) {
 	slices.SortFunc(out, func(a, b string) int { return strings.Compare(folderKey(a), folderKey(b)) })
 	var kept []string
 	for _, rel := range out {
-		if len(kept) > 0 && inFolder(folderKey(rel), folderKey(kept[len(kept)-1])) {
-			continue // the same folder, or inside the one before it
+		key := folderKey(rel)
+		if slices.ContainsFunc(kept, func(k string) bool { return inFolder(key, folderKey(k)) }) {
+			continue // the same folder, or inside one already kept
 		}
 		kept = append(kept, rel)
 	}
