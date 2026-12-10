@@ -146,7 +146,7 @@ func TestPipelinedSFTPResumesAfterTCPDisconnect(t *testing.T) {
 				if len(part) != len(payload) || part[missingPacket] != 0 {
 					t.Fatal("test server did not leave a full-length upload with a missing block")
 				}
-			} else if len(part) != missingPacket || !bytes.Equal(part, payload[:missingPacket]) {
+			} else if len(part) == 0 || len(part) > missingPacket || !bytes.Equal(part, payload[:len(part)]) {
 				t.Fatalf("local partial was not the confirmed prefix (%d bytes)", len(part))
 			}
 			second, err := run()
@@ -185,7 +185,7 @@ func TestPipelinedUploadAdoptsLegacyPartial(t *testing.T) {
 	defer client.Close()
 	pair := config.Pair{ID: "upgrade", Direction: config.DirUpload, Transport: config.ProtocolSFTP, Local: e.local, Remote: "/"}
 	rel := "previous.bin"
-	payload := bytes.Repeat([]byte("already in progress"), 120_000)
+	payload := bytes.Repeat([]byte("already in progress"), 300_000)
 	if err := os.WriteFile(e.locPath(rel), payload, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestPipelinedUploadAdoptsLegacyPartial(t *testing.T) {
 	r := run{machine: "test", pair: pair, resume: client}
 	r.resumeOwner = r.partialOwner()
 	legacy := filepath.Join(nas, r.resumeName("upload", rel, fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())))
-	const saved = (1 << 20) + 71
+	const saved = (3 << 20) + 71
 	if err := os.WriteFile(legacy, payload[:saved], 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestPipelinedUploadAdoptsLegacyPartial(t *testing.T) {
 	if err != nil || sum.Errors != 0 || sum.Uploaded != 1 || exists(legacy) {
 		t.Fatalf("upgrade did not adopt the previous partial: %+v, %v", sum, err)
 	}
-	if got := monitor.snapshot()[0].ResumeBytes; got < saved-(512<<10) || got > saved {
+	if got := monitor.snapshot()[0].ResumeBytes; got < saved-uploadReplay || got > saved {
 		t.Fatalf("unexpected resume offset %d from a %d-byte legacy upload", got, saved)
 	}
 	got, err := os.ReadFile(filepath.Join(nas, rel))

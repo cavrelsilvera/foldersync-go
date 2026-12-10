@@ -78,6 +78,9 @@ func (a *App) sftpInput(input SFTPInput) (config.SFTPServer, string, error) {
 	if server.Username == "" {
 		return server, "", errors.New("enter the SFTP user name")
 	}
+	if err := checkLimit(server.LimitKBps); err != nil {
+		return server, "", err
+	}
 	if server.Fingerprint != "" && !sshfs.ValidFingerprint(server.Fingerprint) {
 		return server, "", errors.New("enter the verified SHA-256 host fingerprint in OpenSSH or WinSCP format")
 	}

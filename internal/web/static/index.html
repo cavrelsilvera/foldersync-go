@@ -30,6 +30,7 @@
         <label>WebDAV address<input id="srvUrl" placeholder="https://nas.example.com:5006" autocomplete="off" spellcheck="false"></label>
         <label>User name<input id="srvUser" autocomplete="off" spellcheck="false"></label>
         <label>Password<input id="srvPass" type="password" autocomplete="new-password"></label>
+        <label>Bandwidth limit (MiB/s)<input id="srvLimit" type="number" min="0" step="0.1" placeholder="Full bandwidth"></label>
         <label>Proxy<select id="srvProxy"><option value="">None</option><option value="system">System proxy (HTTPS_PROXY)</option><option value="manual">Manual HTTP proxy</option></select></label>
       </div>
       <div id="srvProxyManual" class="grid" hidden>
@@ -57,6 +58,7 @@
         <label>User name<input id="sftpUser" autocomplete="off" spellcheck="false"></label>
         <label>Password<input id="sftpPassword" type="password" autocomplete="new-password"></label>
         <label>Verified host fingerprint<input id="sftpFingerprint" placeholder="SHA256:… or ssh-ed25519 255 …" autocomplete="off" spellcheck="false"></label>
+        <label>Bandwidth limit (MiB/s)<input id="sftpLimit" type="number" min="0" step="0.1" placeholder="Full bandwidth"></label>
       </div>
       <p class="muted">Paste a verified OpenSSH or WinSCP fingerprint, or use Test connection to see what the server offers.</p>
       <div id="sftpMsg" class="msg" role="status"></div>

@@ -211,7 +211,7 @@ func (r *run) uploadTemp(rel, dir string, f *os.File, size int64, date time.Time
 // for deletion once uploads to the server no longer resume.
 func (r *run) abandonResumePartials(dir, rel string, size int64, date time.Time) {
 	version := fmt.Sprintf("%d:%d", size, date.UnixNano())
-	for _, kind := range []string{"upload", "upload-window512k-v1"} {
+	for _, kind := range []string{"upload", "upload-window512k-v1", uploadPartialKind} {
 		p := path.Join(dir, r.resumeName(kind, rel, version))
 		if entry, err := r.c.Stat(r.ctx, p); err == nil && !entry.IsDir {
 			r.touchPartial(path.Base(p))
@@ -220,35 +220,44 @@ func (r *run) abandonResumePartials(dir, rel string, size int64, date time.Time)
 	}
 }
 
+// uploadPartialKind names the current partial format: holes are possible
+// only in the last 2 MiB. Older executables resume closer to the end, so a
+// partial gets a new identity whenever that distance grows, and an older
+// executable cannot publish one with an unfinished window.
+const uploadPartialKind = "upload-window2m-v2"
+
 func (r *run) uploadPartialPath(dir, rel string, size int64, date time.Time) (string, error) {
 	version := fmt.Sprintf("%d:%d", size, date.UnixNano())
-	oldName := r.resumeName("upload", rel, version)
+	tmp := path.Join(dir, r.touchPartial(r.resumeName(uploadPartialKind, rel, version)))
 	if size < sshfs.PipelineThreshold {
-		return path.Join(dir, r.touchPartial(oldName)), nil
-	}
-	// Older clients resume by length alone. Give pipelined partials their
-	// own identity so an older executable cannot publish an unfinished window.
-	tmp := path.Join(dir, r.touchPartial(r.resumeName("upload-window512k-v1", rel, version)))
-	old := path.Join(dir, oldName)
-	entry, err := r.c.Stat(r.ctx, old)
-	if errors.Is(err, remote.ErrNotFound) {
+		// A small file is sent again sooner than an old partial is looked up.
 		return tmp, nil
 	}
-	if err != nil {
-		return "", fmt.Errorf("could not inspect the previous upload partial: %w", err)
-	}
-	// Both can exist if an older executable ran after the upgrade.
-	if _, err := r.c.Stat(r.ctx, tmp); err == nil {
+	// A partial of an older format has its holes inside the current window.
+	for _, kind := range []string{"upload-window512k-v1", "upload"} {
+		oldName := r.resumeName(kind, rel, version)
+		old := path.Join(dir, oldName)
+		entry, err := r.c.Stat(r.ctx, old)
+		if errors.Is(err, remote.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("could not inspect the previous upload partial: %w", err)
+		}
+		// Both can exist if an older executable ran after the upgrade.
+		if _, err := r.c.Stat(r.ctx, tmp); err == nil {
+			return tmp, nil
+		} else if !errors.Is(err, remote.ErrNotFound) {
+			return "", err
+		}
+		if entry.IsDir || entry.Unsupported || entry.Size > size {
+			return "", errors.New("the previous upload partial has an unexpected type or size")
+		}
+		r.touchPartial(oldName)
+		if err := r.c.MoveNew(r.ctx, old, tmp); err != nil {
+			return "", fmt.Errorf("could not adopt the previous upload partial: %w", err)
+		}
 		return tmp, nil
-	} else if !errors.Is(err, remote.ErrNotFound) {
-		return "", err
-	}
-	if entry.IsDir || entry.Unsupported || entry.Size > size {
-		return "", errors.New("the previous upload partial has an unexpected type or size")
-	}
-	r.touchPartial(oldName)
-	if err := r.c.MoveNew(r.ctx, old, tmp); err != nil {
-		return "", fmt.Errorf("could not adopt the previous upload partial: %w", err)
 	}
 	return tmp, nil
 }

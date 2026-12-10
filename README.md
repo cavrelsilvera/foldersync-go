@@ -91,12 +91,18 @@ from an unchanged file. Safely replacing an existing SFTP file requires the
 server's OpenSSH atomic rename extension.
 
 An interrupted SFTP upload or download keeps its partial file for the next
-sync, including after FolderSync restarts. For files of 1 MiB or larger,
-FolderSync pipelines up to 16 requests per file in each direction. Downloads
-resume at the length of the saved, contiguous local copy. A large upload
-resends up to the last 512 KiB of its partial file because the server can
-receive later blocks before earlier ones. Existing partial uploads from
-older versions can resume after the upgrade. When the source changes, the new
+sync, including after FolderSync restarts. FolderSync keeps a sliding window
+of up to 64 requests of 32 KiB in flight per file in each direction, so a
+transfer does not pause for each round trip to the server. Downloads
+resume at the length of the saved, contiguous local copy. An upload
+resends up to the last 2 MiB of its partial file because the server can
+receive later blocks before earlier ones. Existing partial uploads of 1 MiB
+or more from older versions can resume after the upgrade.
+
+Each connection has an optional bandwidth limit in MiB/s. It applies to
+uploads and to downloads separately, and every pair that uses the connection
+shares it. Empty means full bandwidth. A changed limit applies to running
+transfers when the connection is saved. When the source changes, the new
 version starts from the beginning. Incomplete files use `.fsync-resume-…`
 names and are skipped by normal scans. FolderSync applies the source modified
 date before publishing the finished file. **Activity** records resumed byte

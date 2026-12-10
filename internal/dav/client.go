@@ -95,6 +95,16 @@ type Client struct {
 	user, pass string
 	hc         *http.Client
 	proxied    bool // a proxy setting, not only the environment
+	upload     *remote.Limiter
+	download   *remote.Limiter
+}
+
+var _ remote.Limited = (*Client)(nil)
+
+// SetLimiters paces the uploads and downloads of this client. Call it before
+// the first transfer. A nil limiter leaves that direction at full bandwidth.
+func (c *Client) SetLimiters(upload, download *remote.Limiter) {
+	c.upload, c.download = upload, download
 }
 
 // Fingerprint returns the hex SHA-256 of a certificate.
@@ -455,7 +465,7 @@ func (c *Client) Put(ctx context.Context, p string, r io.Reader, size int64, mti
 	if !mtime.IsZero() {
 		hdr["X-OC-Mtime"] = strconv.FormatInt(mtime.Unix(), 10)
 	}
-	resp, err := c.do(ctx, "PUT", p, false, r, size, hdr)
+	resp, err := c.do(ctx, "PUT", p, false, remote.LimitReader(ctx, r, c.upload), size, hdr)
 	if err != nil {
 		return err
 	}
@@ -502,7 +512,13 @@ func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, int64, error
 		drain(resp)
 		return nil, 0, &StatusError{"GET", p, resp.StatusCode}
 	}
-	return resp.Body, resp.ContentLength, nil
+	if c.download == nil {
+		return resp.Body, resp.ContentLength, nil
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{remote.LimitReader(ctx, resp.Body, c.download), resp.Body}, resp.ContentLength, nil
 }
 
 // Mkcol creates one folder. An existing folder is not an error.

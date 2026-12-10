@@ -143,7 +143,8 @@ func TestSFTPUploadPermissionErrorIdentifiesCreateOrReopen(t *testing.T) {
 		offset     int64
 	}{
 		{".fsync-resume-new", "could not create a temporary upload file", 0},
-		{existing, "could not reopen temporary upload file", 3},
+		// A partial is replayed from up to one window before its end.
+		{existing, "could not reopen temporary upload file", 0},
 	} {
 		offset, err := client.PutPartial(ctx, "/"+tc.name, strings.NewReader("partial"), 7, time.Now(), nil)
 		if offset != tc.offset || !errors.Is(err, os.ErrPermission) || !strings.Contains(err.Error(), tc.want) {

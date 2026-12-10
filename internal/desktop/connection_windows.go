@@ -33,6 +33,7 @@ type connectionPage struct {
 	proxyUser, proxyPass       *walk.LineEdit
 	proxyNote                  *walk.Label
 	proxyManual                *walk.Composite
+	limit                      *walk.LineEdit
 }
 
 // proxyModes matches the dropdown order.
@@ -47,7 +48,7 @@ var proxyNotes = []string{
 func (p *connectionPage) page() ui.TabPage {
 	return ui.TabPage{Title: "WebDAV", Layout: ui.VBox{Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
 		p.profile.row(p.loadProfile),
-		ui.GroupBox{Title: "WebDAV over HTTPS", Layout: ui.Grid{Columns: 2, Margins: pageMargins, Spacing: 8}, Children: []ui.Widget{
+		ui.GroupBox{Title: "WebDAV over HTTPS", Layout: ui.Grid{Columns: 2, Margins: pageMargins, Spacing: 8}, Children: append([]ui.Widget{
 			ui.Label{Text: "WebDAV address", Row: 0, Column: 0},
 			ui.LineEdit{AssignTo: &p.url, CueBanner: "https://nas.example.com:5006", Row: 0, Column: 1, OnTextChanged: p.changed},
 			ui.Label{Text: "User name", Row: 1, Column: 0},
@@ -69,7 +70,7 @@ func (p *connectionPage) page() ui.TabPage {
 					ui.Label{Text: "Password", Row: 1, Column: 2},
 					ui.LineEdit{AssignTo: &p.proxyPass, PasswordMode: true, MaxSize: ui.Size{Width: 70}, Row: 1, Column: 3, OnTextChanged: p.changed},
 				}},
-		}},
+		}, limitRow(&p.limit, 6, nil)...)},
 		ui.Label{AssignTo: &p.cert, NoPrefix: true, TextColor: mutedText},
 		ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 8}, Children: []ui.Widget{
 			ui.PushButton{AssignTo: &p.test, Text: "Test connection", OnClicked: p.testConnection},
@@ -104,6 +105,7 @@ func (p *connectionPage) load(saved core.ServerView) {
 	p.saved = saved
 	p.url.SetText(saved.URL)
 	p.username.SetText(saved.Username)
+	p.limit.SetText(core.FormatLimitMiB(saved.LimitKBps))
 	p.password.SetText("")
 	p.pin, p.pinURL, p.allowExpired = saved.Pinned, saved.URL, saved.AllowExpired
 	if saved.HasPassword {
@@ -165,6 +167,7 @@ func (p *connectionPage) updateControls() {
 	p.password.SetEnabled(idle)
 	p.proxyMode.SetEnabled(idle)
 	p.proxyManual.SetEnabled(idle)
+	p.limit.SetEnabled(idle)
 	p.test.SetEnabled(idle)
 	p.save.SetEnabled(idle)
 	p.approve.SetEnabled(idle && p.candidate != nil)
@@ -194,6 +197,11 @@ func (p *connectionPage) input() (core.ServerInput, error) {
 	if address == p.pinURL {
 		in.Pinned, in.AllowExpired = p.pin, p.allowExpired
 	}
+	limit, err := core.ParseLimitMiB(p.limit.Text())
+	if err != nil {
+		return in, err
+	}
+	in.LimitKBps = limit
 	in.Proxy = config.ProxySettings{Mode: proxyModes[max(0, p.proxyMode.CurrentIndex())]}
 	if in.Proxy.Mode != config.ProxyManual {
 		return in, nil

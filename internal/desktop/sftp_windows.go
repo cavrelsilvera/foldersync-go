@@ -15,6 +15,7 @@ type sftpPage struct {
 	owner                                    *desktop
 	profile                                  profilePicker
 	address, username, password, fingerprint *walk.LineEdit
+	limit                                    *walk.LineEdit
 	message                                  *walk.TextEdit
 	test, save, resetResume                  *walk.PushButton
 	resumeState                              *walk.Label
@@ -25,7 +26,7 @@ type sftpPage struct {
 func (p *sftpPage) page() ui.TabPage {
 	return ui.TabPage{Title: "SFTP", Layout: ui.VBox{Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
 		p.profile.row(p.loadProfile),
-		ui.GroupBox{Title: "SFTP over SSH", Layout: ui.Grid{Columns: 2, Margins: pageMargins, Spacing: 8}, Children: []ui.Widget{
+		ui.GroupBox{Title: "SFTP over SSH", Layout: ui.Grid{Columns: 2, Margins: pageMargins, Spacing: 8}, Children: append([]ui.Widget{
 			ui.Label{Text: "Host or host:port", Row: 0},
 			ui.LineEdit{AssignTo: &p.address, CueBanner: "nas.example.com:22", Row: 0, Column: 1},
 			ui.Label{Text: "User name", Row: 1},
@@ -40,7 +41,7 @@ func (p *sftpPage) page() ui.TabPage {
 				ui.PushButton{AssignTo: &p.resetResume, Text: "Reset", OnClicked: p.resetUploadResume},
 				ui.HSpacer{},
 			}},
-		}},
+		}, limitRow(&p.limit, 5, nil)...)},
 		ui.Label{Text: "Paste a verified OpenSSH or WinSCP fingerprint, or use Test connection to see what the server offers.",
 			TextColor: mutedText},
 		ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 8}, Children: []ui.Widget{
@@ -81,6 +82,7 @@ func (p *sftpPage) load(saved core.SFTPView) {
 		p.password.SetCueBanner("Enter your SFTP password")
 	}
 	p.fingerprint.SetText(saved.Fingerprint)
+	p.limit.SetText(core.FormatLimitMiB(saved.LimitKBps))
 	p.showResume(saved.NoUploadResume)
 }
 
@@ -88,8 +90,13 @@ func (p *sftpPage) run(save bool) {
 	if p.job.active {
 		return
 	}
+	limit, err := core.ParseLimitMiB(p.limit.Text())
+	if err != nil {
+		p.message.SetText(err.Error())
+		return
+	}
 	input := core.SFTPInput{ConnectionID: p.profile.selection().ID, Name: p.profile.name.Text(), SFTPServer: config.SFTPServer{
-		Address: p.address.Text(), Username: p.username.Text(), Fingerprint: p.fingerprint.Text(),
+		Address: p.address.Text(), Username: p.username.Text(), Fingerprint: p.fingerprint.Text(), LimitKBps: limit,
 	}}
 	if password := p.password.Text(); password != "" {
 		input.Password = &password
@@ -138,7 +145,7 @@ func (p *sftpPage) run(save bool) {
 
 func (p *sftpPage) updateControls() {
 	p.profile.enabled(!p.job.active)
-	for _, control := range []walk.Widget{p.address, p.username, p.password, p.fingerprint, p.test, p.save} {
+	for _, control := range []walk.Widget{p.address, p.username, p.password, p.fingerprint, p.limit, p.test, p.save} {
 		control.SetEnabled(!p.job.active)
 	}
 	p.resetResume.SetEnabled(!p.job.active && p.noResume)

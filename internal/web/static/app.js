@@ -151,6 +151,7 @@ function displayWebDAV(s) {
   $('srvUrl').value = s.url;
   $('srvUser').value = s.username;
   $('srvPass').placeholder = s.hasPassword ? 'Saved for this connection' : '';
+  $('srvLimit').value = s.limitKBps ? s.limitKBps / 1024 : '';
   const proxy = s.proxy || {};
   $('srvProxy').value = proxy.mode || '';
   $('srvProxyHost').value = proxy.host || '';
@@ -173,6 +174,7 @@ function displaySFTP(s) {
   $('sftpAddress').value = s.address;
   $('sftpUser').value = s.username;
   $('sftpFingerprint').value = s.fingerprint;
+  $('sftpLimit').value = s.limitKBps ? s.limitKBps / 1024 : '';
   $('sftpPassword').placeholder = s.hasPassword ? 'Saved for this connection' : '';
   $('sftpName').disabled = !$('sftpProfile').value;
   if (!$('sftpProfile').value) $('sftpName').value = 'Default SFTP';
@@ -274,7 +276,7 @@ function srvInput() {
   const proxy = { mode: $('srvProxy').value };
   if (proxy.mode === 'manual') Object.assign(proxy, { host: $('srvProxyHost').value.trim(), port: Number($('srvProxyPort').value) || 0, username: $('srvProxyUser').value.trim() });
   return { connectionId: $('srvProfile').value, name: $('srvName').value.trim(), url: $('srvUrl').value.trim(), username: $('srvUser').value.trim(), password: pw ? pw : null, pinned: pin, allowExpired: allowExpired && !!pin,
-    proxy, proxyPassword: proxyPw ? proxyPw : null };
+    proxy, proxyPassword: proxyPw ? proxyPw : null, limitKBps: Math.round((Number($('srvLimit').value) || 0) * 1024) };
 }
 
 const allSteps = ['Address', 'DNS lookup', 'TCP connection', 'TLS handshake', 'Certificate', 'WebDAV sign-in'];
@@ -370,6 +372,7 @@ async function sftpAction(save) {
     address: $('sftpAddress').value.trim(),
     username: $('sftpUser').value.trim(),
     fingerprint: $('sftpFingerprint').value.trim(),
+    limitKBps: Math.round((Number($('sftpLimit').value) || 0) * 1024),
     password: $('sftpPassword').value || null,
   };
   const offered = $('sftpOffered');
@@ -581,7 +584,7 @@ $('browseSelect').onclick = () => {
   if (browse.kind === 'local' && !$('pName').value) $('pName').value = browse.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
   $('browseDlg').close();
 };
-for (const id of ['srvUrl', 'srvUser', 'srvPass', 'srvProxy', 'srvProxyHost', 'srvProxyPort', 'srvProxyUser', 'srvProxyPass']) $(id).addEventListener('input', () => { srvDirty = true; });
+for (const id of ['srvUrl', 'srvUser', 'srvPass', 'srvLimit', 'srvProxy', 'srvProxyHost', 'srvProxyPort', 'srvProxyUser', 'srvProxyPass']) $(id).addEventListener('input', () => { srvDirty = true; });
 $('srvProxy').addEventListener('change', () => { $('srvProxyManual').hidden = $('srvProxy').value !== 'manual'; });
 $('srvUrl').addEventListener('input', () => { pin = ''; allowExpired = false; showPin(); $('certBox').hidden = true; $('srvSteps').hidden = true; });
 $('pinClear').onclick = () => { pin = ''; allowExpired = false; srvDirty = true; showPin(); };

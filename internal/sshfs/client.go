@@ -2,7 +2,6 @@
 package sshfs
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -28,12 +27,14 @@ import (
 )
 
 const (
-	// PipelineThreshold is the minimum file size for pipelined SFTP transfers.
+	// PipelineThreshold is the size from which an upload checks the free
+	// space on the server and adopts partials of older versions. Transfers
+	// of every size are pipelined.
 	PipelineThreshold = 1 << 20
 	packetSize        = 32 << 10
-	pipelineRequests  = 16
-	// This bound is part of the large-upload partial file format. A later
-	// window can start only after every reply for the previous window arrived.
+	pipelineRequests  = 64
+	// This bound is part of the upload partial file format: only the last
+	// pipelineWindow bytes of a partial can contain holes.
 	pipelineWindow = pipelineRequests * packetSize
 	statVFSWait    = 10 * time.Second
 )
@@ -174,6 +175,16 @@ type Client struct {
 	dial      func(context.Context) (*session, error)
 	scope     string
 	noStatVFS atomic.Bool
+	upload    *remote.Limiter
+	download  *remote.Limiter
+}
+
+var _ remote.Limited = (*Client)(nil)
+
+// SetLimiters paces the uploads and downloads of this client. Call it before
+// the first transfer. A nil limiter leaves that direction at full bandwidth.
+func (c *Client) SetLimiters(upload, download *remote.Limiter) {
+	c.upload, c.download = upload, download
 }
 
 var _ remote.Client = (*Client)(nil)
@@ -395,8 +406,8 @@ func (c *Client) SetExistingModifiedDate(ctx context.Context, p string, size int
 	return true, nil
 }
 
-func (c *Client) Put(_ context.Context, p string, source io.Reader, size int64, date time.Time) error {
-	return c.writeUpload(p, source, size, 0, 0, date, os.O_CREATE|os.O_EXCL, nil)
+func (c *Client) Put(ctx context.Context, p string, source io.Reader, size int64, date time.Time) error {
+	return c.writeUpload(ctx, p, source, size, 0, 0, date, os.O_CREATE|os.O_EXCL, nil)
 }
 
 func (c *Client) PutPartial(ctx context.Context, p string, source io.ReadSeeker, size int64, date time.Time, report func(int64)) (int64, error) {
@@ -415,38 +426,16 @@ func (c *Client) PutPartial(ctx context.Context, p string, source io.ReadSeeker,
 	case !os.IsNotExist(err):
 		return 0, fmt.Errorf("SFTP could not inspect temporary upload file %q: %w", p, translate(err))
 	}
-	offset := partialSize
-	if size >= PipelineThreshold {
-		// Writes can land out of order, even if the last packet extended the
-		// partial to its final size. Only the last window can contain holes.
-		offset = max(0, partialSize-pipelineWindow)
-	}
+	// Writes can land out of order, even if the last packet extended the
+	// partial to its final size. Only the last window can contain holes.
+	offset := max(0, partialSize-pipelineWindow)
 	if _, err := source.Seek(offset, io.SeekStart); err != nil {
 		return offset, fmt.Errorf("could not seek in the local source file: %w", err)
 	}
-	return offset, c.writeUpload(p, source, size, offset, partialSize, date, flags, report)
+	return offset, c.writeUpload(ctx, p, source, size, offset, partialSize, date, flags, report)
 }
 
-type uploadProgressWriter struct {
-	io.Writer
-	path   string
-	sent   int64
-	report func(int64)
-}
-
-func (w *uploadProgressWriter) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	w.sent += int64(n)
-	if w.report != nil {
-		w.report(w.sent)
-	}
-	if err != nil {
-		err = fmt.Errorf("SFTP could not write to temporary upload file %q at byte %d: %w", w.path, w.sent, translate(err))
-	}
-	return n, err
-}
-
-func (c *Client) writeUpload(p string, source io.Reader, size, offset, partialSize int64, date time.Time, flags int, report func(int64)) error {
+func (c *Client) writeUpload(ctx context.Context, p string, source io.Reader, size, offset, partialSize int64, date time.Time, flags int, report func(int64)) error {
 	if date.Unix() < 0 || date.Unix() > 1<<32-1 {
 		return errors.New("the modified date is outside the SFTP server’s supported range")
 	}
@@ -467,23 +456,14 @@ func (c *Client) writeUpload(p string, source io.Reader, size, offset, partialSi
 			f.Close()
 			return errors.New("the SFTP partial file changed before resuming")
 		}
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			f.Close()
-			return fmt.Errorf("could not seek in the SFTP temporary upload file %q: %w", p, err)
-		}
 	}
 	var n int64
 	var copyErr error
 	if report != nil {
 		report(offset)
 	}
-	writer := &uploadProgressWriter{Writer: f, path: p, sent: offset, report: report}
 	if offset < size {
-		bufSize := packetSize
-		if size >= PipelineThreshold {
-			bufSize = pipelineWindow
-		}
-		n, copyErr = io.CopyBuffer(writer, io.LimitReader(source, size-offset), make([]byte, bufSize))
+		n, copyErr = writeWindow(ctx, f, p, source, offset, size, c.upload, report)
 	}
 	closeErr := f.Close()
 	if closeErr != nil {
@@ -513,29 +493,6 @@ func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, int64, error
 	return c.GetFrom(ctx, p, 0)
 }
 
-type downloadRequests struct {
-	file      *sftp.File
-	remaining int64
-	window    int
-}
-
-func (r *downloadRequests) Read(b []byte) (int, error) {
-	if r.remaining == 0 {
-		return 0, io.EOF
-	}
-	limit := min(int64(len(b)), int64(r.window), r.remaining)
-	n, err := r.file.Read(b[:limit])
-	r.remaining -= int64(n)
-	// The SFTP library treats a short pipelined DATA reply as EOF. Some
-	// servers cap their replies below 32 KiB even before the end of a file.
-	// Its single-packet reader handles those short replies incrementally.
-	if err == io.EOF && n > 0 && r.remaining > 0 && r.window > packetSize {
-		r.window = packetSize
-		err = nil
-	}
-	return n, err
-}
-
 func (c *Client) GetFrom(ctx context.Context, p string, offset int64) (io.ReadCloser, int64, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
@@ -553,22 +510,7 @@ func (c *Client) GetFrom(ctx context.Context, p string, offset int64) (io.ReadCl
 		f.Close()
 		return nil, 0, errors.New("the server file is shorter than the saved download")
 	}
-	if offset > 0 {
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			f.Close()
-			return nil, 0, err
-		}
-	}
-	if fi.Size() >= PipelineThreshold && offset < fi.Size() {
-		// A window-sized Read pipelines the SFTP requests. The reader exposes
-		// their data in order, so a local partial is always a contiguous prefix.
-		reader := bufio.NewReaderSize(&downloadRequests{f, fi.Size() - offset, pipelineWindow}, pipelineWindow)
-		return struct {
-			io.Reader
-			io.Closer
-		}{reader, f}, fi.Size(), nil
-	}
-	return f, fi.Size(), nil
+	return &readWindow{ctx: ctx, file: f, limit: c.download, next: offset, end: fi.Size()}, fi.Size(), nil
 }
 
 func (c *Client) Mkcol(ctx context.Context, p string) error {

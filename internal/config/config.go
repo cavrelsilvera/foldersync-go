@@ -39,7 +39,11 @@ type Server struct {
 	AllowExpired bool          `json:"allowExpired"`     // use the approved certificate outside its validity dates
 	Pinned       *PinnedCert   `json:"pinned,omitempty"` // what was approved, for display
 	Proxy        ProxySettings `json:"proxy,omitzero"`
+	LimitKBps    int           `json:"limitKBps,omitempty"` // bandwidth limit per direction in KiB/s; 0 = full bandwidth
 }
+
+// MaxLimitKBps is the largest bandwidth limit a connection accepts.
+const MaxLimitKBps = 100 << 20
 
 const (
 	ProxySystem = "system"
@@ -71,6 +75,8 @@ type SFTPServer struct {
 	Fingerprint string `json:"fingerprint"`
 	// NoUploadResume is set when the server refused to reopen a partial upload.
 	NoUploadResume bool `json:"noUploadResume,omitempty"`
+	// LimitKBps is the bandwidth limit per direction in KiB/s; 0 = full bandwidth.
+	LimitKBps int `json:"limitKBps,omitempty"`
 }
 
 // FTPServer is an FTP server reached with explicit TLS. Its certificate is

@@ -71,7 +71,7 @@ func writeLargeFiles(t *testing.T, e *env, count int) map[string][]byte {
 	files := make(map[string][]byte, count)
 	for i := range count {
 		rel := fmt.Sprintf("DOC_PRT.7z.%03d", i+1)
-		data := bytes.Repeat([]byte{byte('a' + i)}, 2*sshfs.PipelineThreshold+1234)
+		data := bytes.Repeat([]byte{byte('a' + i)}, 4*sshfs.PipelineThreshold+1234)
 		if err := os.WriteFile(e.locPath(rel), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -97,8 +97,9 @@ func TestSFTPRunReconnectsAfterTheSessionDrops(t *testing.T) {
 		}
 		var written atomic.Int64
 		h.FilePut = hookedSFTPWriter{files, func(n int) error {
-			// Drop the first session after a few MiB.
-			if written.Add(int64(n)) > 3*sshfs.PipelineThreshold && dropped.CompareAndSwap(false, true) {
+			// Drop the first session once one of the three files is past the
+			// window that a resumed upload sends again.
+			if written.Add(int64(n)) > 9*sshfs.PipelineThreshold && dropped.CompareAndSwap(false, true) {
 				conn.Close()
 			}
 			return nil

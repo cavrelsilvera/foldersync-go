@@ -89,6 +89,8 @@ func TestSFTPRefusedResumeStartsAFreshPartialAndRemembersIt(t *testing.T) {
 			if err := os.WriteFile(leftover, want[rel][:sshfs.PipelineThreshold], 0o600); err != nil {
 				t.Fatal(err)
 			}
+			// The run adopts the older partial under the current name first.
+			adopted := filepath.Join(remoteRoot, r.resumeName(uploadPartialKind, rel, fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())))
 
 			var refused atomic.Int32
 			opts := runOptions{uploadResumeRefused: func() { refused.Add(1) }}
@@ -114,8 +116,8 @@ func TestSFTPRefusedResumeStartsAFreshPartialAndRemembersIt(t *testing.T) {
 					t.Errorf("%s on the server: %d bytes, want %d: %v", rel, len(got), len(data), err)
 				}
 			}
-			_, statErr := os.Stat(leftover)
-			if refuseRemove != (statErr == nil) {
+			_, statErr := os.Stat(adopted)
+			if refuseRemove != (statErr == nil) || exists(leftover) {
 				t.Errorf("leftover partial after the run: %v (remove refused %v)", statErr, refuseRemove)
 			}
 			if refuseRemove && strings.Count(text, "could not delete") != 1 {

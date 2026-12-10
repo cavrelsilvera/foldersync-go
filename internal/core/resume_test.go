@@ -17,7 +17,9 @@ import (
 	"foldersync/internal/sshfs"
 )
 
-const interruptionOffset = 96 << 10
+// uploadReplay is the window an upload sends again before the end of a partial.
+const uploadReplay = 2 << 20
+const interruptionOffset = 3<<20 + 96<<10
 
 type interruptedReader struct{ io.Reader }
 
@@ -76,8 +78,8 @@ func checkResumedTransfers(t *testing.T, changeSource bool) {
 	pair := config.Pair{ID: "resume", Local: e.local, Remote: "/", Transport: config.ProtocolSFTP, Direction: config.DirTwoWay}
 	local := e.locPath("upload.bin")
 	nas := filepath.Join(root, "download.bin")
-	upload := bytes.Repeat([]byte("local upload\n"), 20_000)
-	download := bytes.Repeat([]byte("NAS download\n"), 20_000)
+	upload := bytes.Repeat([]byte("local upload\n"), 330_000)
+	download := bytes.Repeat([]byte("NAS download\n"), 330_000)
 	date := time.Date(2020, 4, 7, 12, 30, 5, 0, time.UTC)
 	for name, data := range map[string][]byte{local: upload, nas: download} {
 		if err := os.WriteFile(name, data, 0o644); err != nil {
@@ -108,9 +110,11 @@ func checkResumedTransfers(t *testing.T, changeSource bool) {
 	if first.Errors != 2 || first.Uploaded != 0 || first.Downloaded != 0 || exists(nasFinal) || exists(localFinal) {
 		t.Fatalf("interrupted files became visible or succeeded: %+v", first)
 	}
-	expectedOffset := int64(interruptionOffset)
+	// A download continues at the end of its partial. An upload sends the
+	// last window again, because its packets can arrive out of order.
+	expectedOffset, expectedUpload := int64(interruptionOffset), int64(interruptionOffset-uploadReplay)
 	if changeSource {
-		expectedOffset = 0
+		expectedOffset, expectedUpload = 0, 0
 		date = date.Add(time.Second)
 		upload[0], download[0] = 'X', 'Y'
 		for name, data := range map[string][]byte{local: upload, nas: download} {
@@ -123,7 +127,7 @@ func checkResumedTransfers(t *testing.T, changeSource bool) {
 		}
 	}
 	second, probe := run(false)
-	if second.Errors != 0 || second.Uploaded != 1 || second.Downloaded != 1 || probe.uploadAt != expectedOffset || probe.getAt != expectedOffset {
+	if second.Errors != 0 || second.Uploaded != 1 || second.Downloaded != 1 || probe.uploadAt != expectedUpload || probe.getAt != expectedOffset {
 		t.Fatalf("did not resume at saved offsets: %+v, upload %d, download %d", second, probe.uploadAt, probe.getAt)
 	}
 	views := monitor.snapshot()
@@ -131,7 +135,11 @@ func checkResumedTransfers(t *testing.T, changeSource bool) {
 		t.Fatalf("expected recent transfers for both attempts: %+v", views)
 	}
 	for _, view := range views[:2] {
-		if view.ResumeBytes != expectedOffset || view.Bytes != view.Size || view.Finished.IsZero() || view.Error != "" {
+		resumed := expectedOffset
+		if view.Upload {
+			resumed = expectedUpload
+		}
+		if view.ResumeBytes != resumed || view.Bytes != view.Size || view.Finished.IsZero() || view.Error != "" {
 			t.Fatalf("monitor reported the wrong progress or resume offset: %+v", view)
 		}
 	}

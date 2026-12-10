@@ -30,7 +30,8 @@ type App struct {
 	db  *store.DB
 
 	mu      sync.Mutex
-	probed  map[string]bool          // SFTP connections checked for upload resume this run
+	probed  map[string]bool // SFTP connections checked for upload resume this run
+	limits  connectionLimits
 	joins   map[string]chan struct{} // running syncs that take local changes
 	status  map[string]*PairStatus
 	trigger map[string]bool // pair id -> allow deletes
@@ -374,7 +375,12 @@ func (a *App) client(ctx context.Context, cfg config.Config, protocol, id string
 	}
 	switch protocol {
 	case config.ProtocolSFTP:
-		return a.sftpClient(ctx, profile)
+		c, err := a.sftpClient(ctx, profile)
+		if err != nil {
+			return nil, err
+		}
+		c.SetLimiters(a.limiters(profile))
+		return c, nil
 	case config.ProtocolFTP:
 		return a.ftpClient(ctx, profile)
 	}
@@ -396,7 +402,12 @@ func (a *App) client(ctx context.Context, cfg config.Config, protocol, id string
 	if options.Proxy, err = webdavProxy(a.Dir, profile); err != nil {
 		return nil, err
 	}
-	return dav.NewWith(server.URL, server.Username, pass, options)
+	c, err := dav.NewWith(server.URL, server.Username, pass, options)
+	if err != nil {
+		return nil, err
+	}
+	c.SetLimiters(a.limiters(profile))
+	return c, nil
 }
 
 func (a *App) tlsOptions(pin string, allowExpired bool) dav.TLSOptions {
@@ -502,6 +513,7 @@ type ServerView struct {
 	PinnedCert   *config.PinnedCert   `json:"pinnedCert"`
 	Proxy        config.ProxySettings `json:"proxy"`
 	HasProxyPass bool                 `json:"hasProxyPassword"`
+	LimitKBps    int                  `json:"limitKBps"`
 }
 
 type PairView struct {
@@ -538,7 +550,7 @@ func (a *App) WebDAVSettings(id string) (ServerView, error) {
 	}
 	s := profile.WebDAV
 	proxyPass, _ := proxyPassword(a.Dir, profile)
-	return ServerView{s.URL, s.Username, pass != "", s.PinnedSHA256, s.AllowExpired, warning, s.Pinned, s.Proxy, proxyPass != ""}, nil
+	return ServerView{s.URL, s.Username, pass != "", s.PinnedSHA256, s.AllowExpired, warning, s.Pinned, s.Proxy, proxyPass != "", s.LimitKBps}, nil
 }
 
 // PairViews returns configured pairs and their current transfer status.
@@ -570,6 +582,8 @@ type ServerInput struct {
 	Proxy        config.ProxySettings `json:"proxy"`
 	// A nil or empty ProxyPassword keeps the stored one.
 	ProxyPassword *string `json:"proxyPassword"`
+	// LimitKBps is the bandwidth limit in KiB/s; 0 = full bandwidth.
+	LimitKBps int `json:"limitKBps"`
 }
 
 func (a *App) password(in ServerInput) (string, error) {
@@ -655,6 +669,10 @@ func (a *App) SaveWebDAV(in ServerInput) (string, error) {
 		return "", errors.New("enter the proxy password")
 	}
 	profile.WebDAV.Proxy, _ = cleanProxy(in.Proxy)
+	if err := checkLimit(in.LimitKBps); err != nil {
+		return "", err
+	}
+	profile.WebDAV.LimitKBps = in.LimitKBps
 
 	approved := ""
 	if pin != "" {

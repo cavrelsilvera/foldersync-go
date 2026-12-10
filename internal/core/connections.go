@@ -187,6 +187,7 @@ func (a *App) saveConnection(profile, prior config.Connection, password string) 
 	if len(oldPairs) > 0 {
 		a.Log("", "info", profile.Name+" changed host or user; affected pairs will compare from scratch and automatic sync is off")
 	}
+	a.limiters(profile)
 	a.Log("", "info", profile.Name+" connection saved")
 	return profile.ID, nil
 }
