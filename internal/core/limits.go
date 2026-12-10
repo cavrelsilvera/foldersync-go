@@ -21,8 +21,11 @@ type connectionLimits struct {
 }
 
 func limitKBps(profile config.Connection) int {
-	if profile.Protocol == config.ProtocolSFTP {
+	switch profile.Protocol {
+	case config.ProtocolSFTP:
 		return profile.SFTP.LimitKBps
+	case config.ProtocolFTP:
+		return profile.FTP.LimitKBps
 	}
 	return profile.WebDAV.LimitKBps
 }

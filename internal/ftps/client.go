@@ -141,6 +141,9 @@ type Client struct {
 	tls      *tls.Config
 	features Features
 
+	// upload and download pace every session of the pool together.
+	upload, download *remote.Limiter
+
 	mu     sync.Mutex
 	idle   []*session
 	open   int
@@ -151,6 +154,7 @@ type Client struct {
 
 var _ remote.Client = (*Client)(nil)
 var _ remote.Resumable = (*Client)(nil)
+var _ remote.Limited = (*Client)(nil)
 
 // New signs in once to check the account, then keeps that session for reuse.
 func New(ctx context.Context, opt Options) (*Client, error) {
@@ -183,6 +187,12 @@ func New(ctx context.Context, opt Options) (*Client, error) {
 	c.open = 1
 	c.idle = []*session{{conn: conn, used: time.Now()}}
 	return c, nil
+}
+
+// SetLimiters paces the uploads and downloads of this client. Call it before
+// the client transfers anything.
+func (c *Client) SetLimiters(upload, download *remote.Limiter) {
+	c.upload, c.download = upload, download
 }
 
 // Features returns what the server announced.
@@ -480,9 +490,14 @@ func (r *progressReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// paced reads at most size bytes of source at the upload limit.
+func (c *Client) paced(ctx context.Context, source io.Reader, size int64) io.Reader {
+	return remote.LimitReader(ctx, io.LimitReader(source, size), c.upload)
+}
+
 func (c *Client) Put(ctx context.Context, p string, source io.Reader, size int64, date time.Time) error {
 	return c.do(ctx, func(conn *ftp.ServerConn) error {
-		reader := &progressReader{ctx: ctx, r: io.LimitReader(source, size)}
+		reader := &progressReader{ctx: ctx, r: c.paced(ctx, source, size)}
 		if err := conn.Stor(p, reader); err != nil {
 			return wrap(err, "upload to", p)
 		}
@@ -516,7 +531,7 @@ func (c *Client) PutPartial(ctx context.Context, p string, source io.ReadSeeker,
 			return fmt.Errorf("could not seek in the local source file: %w", err)
 		}
 		if offset < size || offset == 0 {
-			reader := &progressReader{ctx: ctx, r: io.LimitReader(source, size-offset), sent: offset, report: report}
+			reader := &progressReader{ctx: ctx, r: c.paced(ctx, source, size-offset), sent: offset, report: report}
 			err := conn.StorFrom(p, reader, uint64(offset))
 			if err != nil && offset > 0 && !broken(err) {
 				// The server refused to continue the file: send all of it.
@@ -525,7 +540,7 @@ func (c *Client) PutPartial(ctx context.Context, p string, source io.ReadSeeker,
 				if _, err := source.Seek(0, io.SeekStart); err != nil {
 					return fmt.Errorf("could not seek in the local source file: %w", err)
 				}
-				reader = &progressReader{ctx: ctx, r: io.LimitReader(source, size), report: report}
+				reader = &progressReader{ctx: ctx, r: c.paced(ctx, source, size), report: report}
 				if report != nil {
 					report(0)
 				}
@@ -570,6 +585,7 @@ type download struct {
 	c        *Client
 	conn     *ftp.ServerConn
 	resp     *ftp.Response
+	body     io.Reader // resp at the download limit
 	stop     func() bool
 	readErr  error
 	once     sync.Once
@@ -579,7 +595,7 @@ type download struct {
 
 func (d *download) Read(p []byte) (int, error) {
 	d.resp.SetDeadline(time.Now().Add(stallTimeout))
-	n, err := d.resp.Read(p)
+	n, err := d.body.Read(p)
 	d.left -= int64(n)
 	if d.left <= 0 && (err == nil || err == io.EOF) {
 		d.finished = true
@@ -649,7 +665,7 @@ func (c *Client) getFrom(ctx context.Context, p string, offset int64) (io.ReadCl
 		c.release(conn, err)
 		return nil, 0, wrap(err, "download of", p)
 	}
-	d := &download{c: c, conn: conn, resp: resp, left: st.Size - offset + skip}
+	d := &download{c: c, conn: conn, resp: resp, body: remote.LimitReader(ctx, resp, c.download), left: st.Size - offset + skip}
 	d.stop = context.AfterFunc(ctx, func() { resp.SetDeadline(time.Now()) })
 	if skip > 0 {
 		if _, err := io.CopyN(io.Discard, d, skip); err != nil {

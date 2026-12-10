@@ -27,6 +27,8 @@ type FTPInput struct {
 	Password     *string `json:"password"`
 	Pinned       string  `json:"pinned"`
 	AllowExpired bool    `json:"allowExpired"`
+	// LimitKBps is the bandwidth limit in KiB/s; 0 = full bandwidth.
+	LimitKBps int `json:"limitKBps"`
 }
 
 func (a *App) FTPSettingsFor(id string) (FTPView, error) {
@@ -79,8 +81,12 @@ func (a *App) ftpInput(in FTPInput) (config.Connection, config.FTPServer, string
 	if user == "" {
 		return prior, config.FTPServer{}, "", errors.New("enter the FTP user name")
 	}
+	if err := checkLimit(in.LimitKBps); err != nil {
+		return prior, config.FTPServer{}, "", err
+	}
 	pin := strings.ToLower(strings.NewReplacer(":", "", " ", "").Replace(in.Pinned))
-	server := config.FTPServer{Address: address, Username: user, PinnedSHA256: pin, AllowExpired: in.AllowExpired && pin != ""}
+	server := config.FTPServer{Address: address, Username: user, PinnedSHA256: pin, AllowExpired: in.AllowExpired && pin != "",
+		LimitKBps: in.LimitKBps}
 	if in.Password != nil && *in.Password != "" {
 		return prior, server, *in.Password, nil
 	}

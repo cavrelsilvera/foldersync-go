@@ -20,6 +20,7 @@ type ftpPage struct {
 	owner                       *desktop
 	profile                     profilePicker
 	address, username, password *walk.LineEdit
+	limit                       *walk.LineEdit
 	cert, message               *walk.Label
 	details                     *walk.TextEdit
 	test, save, approve, clear  *walk.PushButton
@@ -33,7 +34,7 @@ type ftpPage struct {
 func (p *ftpPage) page() ui.TabPage {
 	return ui.TabPage{Title: "FTP", Layout: ui.VBox{Margins: pageMargins, Spacing: 12}, Children: []ui.Widget{
 		p.profile.row(p.loadProfile),
-		ui.GroupBox{Title: "FTP with TLS", Layout: ui.Grid{Columns: 2, Margins: pageMargins, Spacing: 8}, Children: []ui.Widget{
+		ui.GroupBox{Title: "FTP with TLS", Layout: ui.Grid{Columns: 2, Margins: pageMargins, Spacing: 8}, Children: append([]ui.Widget{
 			ui.Label{Text: "Host or host:port", Row: 0, Column: 0},
 			ui.LineEdit{AssignTo: &p.address, CueBanner: "ftp.example.com:21", Row: 0, Column: 1, OnTextChanged: p.changed},
 			ui.Label{Text: "User name", Row: 1, Column: 0},
@@ -42,7 +43,7 @@ func (p *ftpPage) page() ui.TabPage {
 			ui.LineEdit{AssignTo: &p.password, PasswordMode: true, Row: 2, Column: 1, OnTextChanged: p.changed},
 			ui.Label{Text: "Encryption", Row: 3, Column: 0},
 			ui.Label{Text: "TLS/SSL explicit encryption (AUTH TLS), passive mode", NoPrefix: true, Row: 3, Column: 1},
-		}},
+		}, limitRow(&p.limit, 4, nil)...)},
 		ui.Label{AssignTo: &p.cert, NoPrefix: true, TextColor: mutedText},
 		ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 8}, Children: []ui.Widget{
 			ui.PushButton{AssignTo: &p.test, Text: "Test connection", OnClicked: p.testConnection},
@@ -78,6 +79,7 @@ func (p *ftpPage) load(saved core.FTPView) {
 	p.address.SetText(saved.Address)
 	p.username.SetText(saved.Username)
 	p.password.SetText("")
+	p.limit.SetText(core.FormatLimitMiB(saved.LimitKBps))
 	p.pin, p.pinAddress, p.allowExpired = saved.PinnedSHA256, saved.Address, saved.AllowExpired
 	p.candidate = nil
 	if saved.HasPassword {
@@ -115,7 +117,7 @@ func (p *ftpPage) changed() {
 func (p *ftpPage) updateControls() {
 	idle := !p.job.active
 	p.profile.enabled(idle)
-	for _, control := range []walk.Widget{p.address, p.username, p.password, p.test, p.save} {
+	for _, control := range []walk.Widget{p.address, p.username, p.password, p.limit, p.test, p.save} {
 		control.SetEnabled(idle)
 	}
 	p.approve.SetEnabled(idle && p.candidate != nil)
@@ -137,6 +139,9 @@ func (p *ftpPage) input() (core.FTPInput, error) {
 		Username: strings.TrimSpace(p.username.Text())}
 	if in.Username == "" {
 		return in, errors.New("Enter the FTP user name.")
+	}
+	if in.LimitKBps, err = core.ParseLimitMiB(p.limit.Text()); err != nil {
+		return in, err
 	}
 	if password := p.password.Text(); password != "" {
 		in.Password = &password

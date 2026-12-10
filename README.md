@@ -99,7 +99,8 @@ resends up to the last 2 MiB of its partial file because the server can
 receive later blocks before earlier ones. Existing partial uploads of 1 MiB
 or more from older versions can resume after the upgrade.
 
-Each connection has an optional bandwidth limit in MiB/s. It applies to
+Each SFTP, FTP/FTPS and WebDAV connection has an optional bandwidth limit in
+MiB/s. On FTP/FTPS it covers all the sessions the connection opens. It applies to
 uploads and to downloads separately, and every pair that uses the connection
 shares it. Empty means full bandwidth. A changed limit applies to running
 transfers when the connection is saved. When the source changes, the new

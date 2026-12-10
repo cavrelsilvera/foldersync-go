@@ -383,7 +383,12 @@ func (a *App) client(ctx context.Context, cfg config.Config, protocol, id string
 		c.SetLimiters(a.limiters(profile))
 		return c, nil
 	case config.ProtocolFTP:
-		return a.ftpClient(ctx, profile)
+		c, err := a.ftpClient(ctx, profile)
+		if err != nil {
+			return nil, err
+		}
+		c.SetLimiters(a.limiters(profile))
+		return c, nil
 	}
 	server := profile.WebDAV
 	if server.URL == "" {

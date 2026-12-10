@@ -45,6 +45,26 @@ func TestConnectionLimitIsSharedAndFollowsTheSetting(t *testing.T) {
 	}
 }
 
+// An FTP connection keeps its own limiters, apart from an SFTP or WebDAV
+// connection with the same ID.
+func TestFTPConnectionLimit(t *testing.T) {
+	a := &App{}
+	profile := config.Connection{ID: "c1", Protocol: config.ProtocolFTP, FTP: config.FTPServer{LimitKBps: 2048}}
+	up, down := a.limiters(profile)
+	if up.Rate() != 2<<20 || down.Rate() != 2<<20 {
+		t.Fatalf("limiters: %d %d", up.Rate(), down.Rate())
+	}
+	for _, protocol := range []string{config.ProtocolSFTP, config.ProtocolWebDAV} {
+		if other, _ := a.limiters(config.Connection{ID: "c1", Protocol: protocol}); other == up {
+			t.Fatalf("FTP shares its limiter with %s", protocol)
+		}
+	}
+	profile.FTP.LimitKBps = 512
+	if again, _ := a.limiters(profile); again != up || up.Rate() != 512<<10 {
+		t.Fatalf("the saved FTP limit did not reach the running limiter: %d", up.Rate())
+	}
+}
+
 func TestLimiterPacesEvenly(t *testing.T) {
 	var l remote.Limiter
 	l.SetRate(1 << 20)

@@ -87,6 +87,8 @@ type FTPServer struct {
 	PinnedSHA256 string      `json:"pinnedSha256"`
 	AllowExpired bool        `json:"allowExpired"`
 	Pinned       *PinnedCert `json:"pinned,omitempty"`
+	// LimitKBps is the bandwidth limit per direction in KiB/s; 0 = full bandwidth.
+	LimitKBps int `json:"limitKBps,omitempty"`
 }
 
 type Connection struct {
