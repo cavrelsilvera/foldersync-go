@@ -46,7 +46,7 @@ func TestExcludedFoldersLeaveFilesOut(t *testing.T) {
 		{"Photos", true, false},
 		{"Photos/2020/a.jpg", false, false},
 		{"Photos/20190/a.jpg", false, false}, // a name that only starts the same
-		{"other/cache/x", false, false},       // a folder path, not a name
+		{"other/cache/x", false, false},      // a folder path, not a name
 		{"PHOTOS/2019/a.jpg", false, windows},
 	} {
 		if got := f.Skip(c.rel, c.dir); got != c.want {
