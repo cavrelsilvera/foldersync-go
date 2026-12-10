@@ -181,10 +181,12 @@ func matchAny(list []*regexp.Regexp, rel string) bool {
 // engine always skips (@eaDir, Thumbs.db, ~$*, ...) are not repeated here.
 var TempPatterns = []string{"*.tmp", "*.temp"}
 
+// systemFilter ignores letter case on every system: X.TMP is as much a
+// temporary file on Linux as on Windows.
 var systemFilter = func() []*regexp.Regexp {
 	var list []*regexp.Regexp
 	for _, line := range TempPatterns {
-		list = append(list, regexp.MustCompile(mustPattern(line)))
+		list = append(list, regexp.MustCompile("(?i)"+strings.TrimPrefix(mustPattern(line), "(?i)")))
 	}
 	return list
 }()

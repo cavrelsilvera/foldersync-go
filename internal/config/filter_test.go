@@ -155,3 +155,28 @@ func TestSkipTempFilesIsOnByDefault(t *testing.T) {
 		t.Error("System should name the files the list skips")
 	}
 }
+
+// The built-in temporary-file list ignores letter case everywhere; the
+// pair's own patterns ignore it only on Windows.
+func TestBuiltInListsIgnoreCaseOnEverySystem(t *testing.T) {
+	f, err := PairFilter(Pair{Ignore: []string{"*.log", "build/out"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"X.TMP", "home/user/docs/Report.Temp", "a/b/c.tMp"} {
+		if !f.Ignored(rel) {
+			t.Errorf("Ignored(%q) = false, want true on %s", rel, runtime.GOOS)
+		}
+	}
+	upper := runtime.GOOS == "windows"
+	for _, rel := range []string{"var/log/APP.LOG", "BUILD/OUT"} {
+		if got := f.Ignored(rel); got != upper {
+			t.Errorf("Ignored(%q) = %v, want %v on %s", rel, got, upper, runtime.GOOS)
+		}
+	}
+	for _, rel := range []string{"var/log/app.log", "build/out/x.bin"} {
+		if !f.Ignored(rel) {
+			t.Errorf("Ignored(%q) = false, want true", rel)
+		}
+	}
+}
