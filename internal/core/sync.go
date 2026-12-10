@@ -323,6 +323,7 @@ func (r *run) execute() error {
 		return err
 	}
 	r.sum.remoteScanned = true
+	r.noteSystemSkips(ls.systemSkipped, rs.systemSkipped)
 	for _, w := range append(ls.warnings, rs.warnings...) {
 		r.warn("%s", w)
 	}

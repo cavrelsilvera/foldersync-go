@@ -24,14 +24,16 @@ const trashDir = ".fsync-trash"
 // for itself. They never sync in either direction and are never deleted.
 // Keys are lower case.
 var ignoredNames = map[string]bool{
-	"#recycle":     true, // Synology recycle bin of a shared folder
-	"#snapshot":    true, // Synology snapshot browser
-	"@eadir":       true, // Synology index and thumbnail data
-	"@tmp":         true, // Synology temp folder
-	".ds_store":    true, // macOS Finder
-	".appledouble": true,
-	"thumbs.db":    true, // Windows thumbnail cache
-	"desktop.ini":  true, // Windows folder view settings
+	"#recycle":                  true, // Synology recycle bin of a shared folder
+	"#snapshot":                 true, // Synology snapshot browser
+	"@eadir":                    true, // Synology index and thumbnail data
+	"@tmp":                      true, // Synology temp folder
+	".ds_store":                 true, // macOS Finder
+	".appledouble":              true,
+	"thumbs.db":                 true, // Windows thumbnail cache
+	"desktop.ini":               true, // Windows folder view settings
+	"$recycle.bin":              true, // Windows recycle bin of a drive
+	"system volume information": true, // Windows restore points and indexing
 }
 
 // partialSuffixes mark downloads a browser is still writing.
@@ -62,7 +64,7 @@ func IsIgnoredSyncName(name string) bool {
 
 // IgnoredNames lists the names that never sync, for the settings page.
 func IgnoredNames() []string {
-	return []string{"#recycle", "#snapshot", "@eaDir", "@tmp", ".DS_Store", ".AppleDouble", "._*", "Thumbs.db", "desktop.ini", "~$*", "~*.tmp", "*.crdownload", "*.part", "*.partial", ".fsync-*"}
+	return []string{"#recycle", "#snapshot", "@eaDir", "@tmp", ".DS_Store", ".AppleDouble", "._*", "Thumbs.db", "desktop.ini", "$RECYCLE.BIN", "System Volume Information", "~$*", "~*.tmp", "*.crdownload", "*.part", "*.partial", ".fsync-*"}
 }
 
 // SafeRemoteName reports whether a name from a server listing can become one
@@ -119,6 +121,7 @@ type localScan struct {
 	warnings        []string
 	linkDirs        []string // folders reached through a link (relative paths)
 	expiredPartials []string
+	systemSkipped   []string // left out by Skip temporary files
 }
 
 func isLink(lfi, fi os.FileInfo) bool {
@@ -177,6 +180,10 @@ func scanLocal(ctx context.Context, root string, follow bool, filter *config.Fil
 			crel := name
 			if rel != "" {
 				crel = rel + "/" + name
+			}
+			if filter.System(crel) {
+				sc.systemSkipped = append(sc.systemSkipped, crel)
+				continue
 			}
 			if filter.Skip(crel, true) {
 				continue // Ignore; Only include is checked for files below
@@ -246,6 +253,7 @@ type remoteScan struct {
 	warnings        []string
 	stale           []string // absolute server paths of old temp files
 	expiredPartials []string
+	systemSkipped   []string
 }
 
 // A stamp is the app's date record on a server file: the original modification
@@ -317,6 +325,10 @@ func scanRemote(ctx context.Context, c remote.Client, root string, filter *confi
 			crel := e.Name
 			if rel != "" {
 				crel = rel + "/" + e.Name
+			}
+			if filter.System(crel) {
+				sc.systemSkipped = append(sc.systemSkipped, crel)
+				continue
 			}
 			if filter.Skip(crel, e.IsDir) {
 				continue

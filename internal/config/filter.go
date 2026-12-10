@@ -17,7 +17,8 @@ const RegexPrefix = "re:"
 // relative to the pair folder and use / on every system.
 type Filter struct {
 	include, ignore []*regexp.Regexp
-	topOnly         bool // files directly in the pair folder only
+	topOnly         bool             // files directly in the pair folder only
+	system          []*regexp.Regexp // TempPatterns, when the pair skips them
 }
 
 // FilterLines splits a multi-line box into pattern lines. Blank lines and
@@ -140,7 +141,7 @@ func (f *Filter) Skip(rel string, dir bool) bool {
 	if f.topOnly && strings.Contains(rel, "/") {
 		return true
 	}
-	if matchAny(f.ignore, rel) {
+	if matchAny(f.ignore, rel) || matchAny(f.system, rel) {
 		return true
 	}
 	return !dir && len(f.include) > 0 && !matchAny(f.include, rel)
@@ -155,7 +156,7 @@ func (f *Filter) Ignored(rel string) bool {
 		return true
 	}
 	for p := rel; p != "." && p != "/" && p != ""; p = path.Dir(p) {
-		if matchAny(f.ignore, p) {
+		if matchAny(f.ignore, p) || matchAny(f.system, p) {
 			return true
 		}
 	}
@@ -176,19 +177,46 @@ func matchAny(list []*regexp.Regexp, rel string) bool {
 	return false
 }
 
-// PairFilter is NewFilter for a pair, plus its Include subfolders choice.
-// A pair that keeps every file in every folder gets a nil filter.
+// TempPatterns are the files "Skip temporary files" leaves out. Names the
+// engine always skips (@eaDir, Thumbs.db, ~$*, ...) are not repeated here.
+var TempPatterns = []string{"*.tmp", "*.temp"}
+
+var systemFilter = func() []*regexp.Regexp {
+	var list []*regexp.Regexp
+	for _, line := range TempPatterns {
+		list = append(list, regexp.MustCompile(mustPattern(line)))
+	}
+	return list
+}()
+
+func mustPattern(line string) string {
+	re, err := CompilePattern(line)
+	if err != nil {
+		panic(err)
+	}
+	return re.String()
+}
+
+// PairFilter is NewFilter for a pair, plus its Include subfolders and
+// Skip temporary files choices. A pair that keeps every file in
+// every folder gets a nil filter.
 func PairFilter(p Pair) (*Filter, error) {
 	f, err := NewFilter(p.Include, p.Ignore)
-	if err != nil || !p.SkipSubfolders {
+	if err != nil || !p.SkipSubfolders && !p.SkipTempFiles {
 		return f, err
 	}
 	if f == nil {
 		f = &Filter{}
 	}
-	f.topOnly = true
+	f.topOnly = p.SkipSubfolders
+	if p.SkipTempFiles {
+		f.system = systemFilter
+	}
 	return f, nil
 }
+
+// System reports whether rel itself matches the temporary files list.
+func (f *Filter) System(rel string) bool { return f != nil && matchAny(f.system, rel) }
 
 // TopOnly reports whether only files directly in the pair folder sync.
 func (f *Filter) TopOnly() bool { return f != nil && f.topOnly }

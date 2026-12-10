@@ -7,6 +7,7 @@ import (
 	ui "github.com/lxn/walk/declarative"
 
 	"foldersync/internal/config"
+	"foldersync/internal/core"
 )
 
 const (
@@ -22,6 +23,9 @@ func (p *pairEditor) filtersPage() ui.TabPage {
 			MinSize: ui.Size{Height: 96}, ToolTipText: tip, OnTextChanged: p.checkFilters}
 	}
 	return ui.TabPage{Title: "Filters", Layout: ui.VBox{Spacing: 10}, Children: []ui.Widget{
+		pairCheck(&p.systemFiles, "Skip temporary files ("+strings.Join(config.TempPatterns, ", ")+")", p.original.SkipTempFiles,
+			"Leave these files alone on both sides: never copied or deleted. Activity notes what was skipped."),
+		ui.Label{Text: "Always skipped: " + alwaysSkipped(), TextColor: mutedText, NoPrefix: true},
 		pairCheck(&p.subfolders, "Include subfolders", !p.original.SkipSubfolders,
 			"When off, only files directly in the pair folder sync. Subfolders are left alone on both sides: never copied, changed or deleted."),
 		ui.GroupBox{Title: "Only include", Layout: ui.VBox{Spacing: 4}, Children: []ui.Widget{
@@ -62,4 +66,18 @@ func (p *pairEditor) checkFilters() {
 		p.filterError = bad
 		p.updateControls()
 	}
+}
+
+// alwaysSkipped lists the names no setting syncs, without the app's own
+// .fsync-* files.
+func alwaysSkipped() string {
+	var names []string
+	for _, name := range core.IgnoredNames() {
+		if name != ".fsync-*" {
+			names = append(names, name)
+		}
+	}
+	// Two lines, so the dialog keeps its width.
+	half := (len(names) + 1) / 2
+	return strings.Join(names[:half], ", ") + ",\r\n" + strings.Join(names[half:], ", ")
 }

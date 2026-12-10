@@ -51,6 +51,7 @@ type pairEditor struct {
 	message                                                         *walk.Label
 	includeBox, ignoreBox                                           *walk.TextEdit
 	subfolders                                                      *walk.CheckBox
+	systemFiles                                                     *walk.CheckBox
 	includeNote, ignoreNote                                         *walk.Label
 	filterError                                                     bool
 	tabs                                                            *walk.TabWidget
@@ -218,7 +219,7 @@ func (p *pairEditor) updateControls() {
 		return
 	}
 	idle := !p.job.active
-	for _, control := range []walk.Widget{p.name, p.local, p.remote, p.localBrowse, p.remoteBrowse, p.transport, p.connection, p.direction, p.follow, p.hardLinks, p.include, p.subfolders, p.monitorLocal, p.autoSync, p.save, p.cancel} {
+	for _, control := range []walk.Widget{p.name, p.local, p.remote, p.localBrowse, p.remoteBrowse, p.transport, p.connection, p.direction, p.follow, p.hardLinks, p.include, p.subfolders, p.systemFiles, p.monitorLocal, p.autoSync, p.save, p.cancel} {
 		control.SetEnabled(idle)
 	}
 	p.includeBox.SetEnabled(idle)
@@ -308,6 +309,7 @@ func (p *pairEditor) prepareSave() {
 	pair.Disabled = p.status.CurrentIndex() == 1
 	pair.Include, pair.Ignore = config.FilterLines(p.includeBox.Text()), config.FilterLines(p.ignoreBox.Text())
 	pair.SkipSubfolders = !p.subfolders.Checked()
+	pair.SkipTempFiles = p.systemFiles.Checked()
 	if pair.Disabled && !p.original.Disabled && p.owner.busy(pair.ID) && !confirmDisable(p.dialog, pair.Name) {
 		return
 	}
