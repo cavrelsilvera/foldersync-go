@@ -21,7 +21,7 @@ async function api(path, body) {
   const r = await fetch(path, opt);
   if (r.status === 401) { location.reload(); throw new Error('signed out'); }
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error || 'request failed');
+  if (!r.ok) throw Object.assign(new Error(j.error || 'request failed'), { data: j });
   return j;
 }
 
@@ -466,8 +466,21 @@ async function savePair(ev) {
       msg('pairMsg', '');
       if (pv.localChanged || pv.remoteChanged || pv.protocolChanged || pv.connectionChanged) { askMove(p, pv); return; }
     }
-    await api('/api/pairs', p); $('pairDlg').close(); refresh();
+    await savePairCreating(p); $('pairDlg').close(); refresh();
   } catch (e) { msg('pairMsg', e.message, 'err'); }
+}
+
+// savePairCreating saves a pair and offers to create a local folder that
+// does not exist yet. Cancelling leaves the dialog open.
+async function savePairCreating(body) {
+  try {
+    return await api('/api/pairs', body);
+  } catch (e) {
+    const dir = e.data && e.data.missingLocal;
+    if (!dir) throw e;
+    if (!confirm(dir + " doesn't exist. Create it?")) throw new Error('The local folder does not exist yet.');
+    return await api('/api/pairs', { ...body, createLocal: true });
+  }
 }
 
 // ---- a changed folder location: move, re-scan or cancel ----
@@ -489,7 +502,7 @@ function askMove(p, pv) {
     $('moveGo').disabled = true; $('moveRescanBtn').disabled = true;
     msg('moveMsg', how === 'move' ? 'Moving\u2026 Keep this page open.' : 'Saving\u2026');
     try {
-      await api('/api/pairs', Object.assign({ onPathChange: how }, p));
+      await savePairCreating(Object.assign({ onPathChange: how }, p));
       $('moveDlg').close(); $('pairDlg').close(); refresh();
     } catch (e) { msg('moveMsg', e.message, 'err'); $('moveGo').disabled = !pv.canMove; $('moveRescanBtn').disabled = false; }
   };

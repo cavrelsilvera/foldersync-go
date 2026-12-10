@@ -80,13 +80,6 @@ func (c *pairCards) attach() {
 	c.fonts.strong, _ = walk.NewFont("Segoe UI Semibold", 9, 0)
 	c.fonts.caption, _ = walk.NewFont("Segoe UI", 8, 0)
 	c.fonts.mono, _ = walk.NewFont("Consolas", 9, 0)
-	c.scroll.Disposing().Attach(func() {
-		for _, font := range []*walk.Font{c.fonts.name, c.fonts.body, c.fonts.strong, c.fonts.caption, c.fonts.mono} {
-			if font != nil {
-				font.Dispose()
-			}
-		}
-	})
 }
 
 // update shows views, one per pair in order, and keeps the selection on the

@@ -9,9 +9,11 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -207,14 +209,32 @@ func (s *Server) pairSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		config.Pair
 		OnPathChange string `json:"onPathChange"`
+		CreateLocal  bool   `json:"createLocal"` // the person agreed to create a missing local folder
 	}
 	if err := read(r, &in); err != nil {
 		reply(w, nil, err)
 		return
 	}
+	if in.CreateLocal {
+		if p := in.Pair; p.Normalize() == nil {
+			if _, err := os.Stat(p.Local); errors.Is(err, fs.ErrNotExist) {
+				if err := core.CreateLocalFolder(p.Local); err != nil {
+					reply(w, nil, err)
+					return
+				}
+			}
+		}
+	}
 	// A move of a large folder to another drive takes longer than a page
 	// request should; it keeps running when the browser gives up.
 	p, err := s.app.SavePairWith(context.WithoutCancel(r.Context()), in.Pair, in.OnPathChange)
+	var missing *core.LocalMissingError
+	if errors.As(err, &missing) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error(), "missingLocal": missing.Path})
+		return
+	}
 	reply(w, p, err)
 }
 
