@@ -157,6 +157,11 @@ func (a *App) SaveFTP(ctx context.Context, in FTPInput) (string, error) {
 		password = "" // keep the saved password on settings-only edits
 	}
 	id, err := a.saveConnection(profile, prior, password)
+	if err == nil {
+		a.mu.Lock()
+		delete(a.dated, id)
+		a.mu.Unlock()
+	}
 	if err == nil && approved != "" {
 		a.Log("", "warn", approved)
 	}

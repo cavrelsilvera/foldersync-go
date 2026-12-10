@@ -169,3 +169,26 @@ func (a *App) probeUploadResume(c remote.Client, pair config.Pair, opts *runOpti
 		opts.uploadResumeRefused()
 	}
 }
+
+// warnDatesOnce shows a connection's date warning once per app run, not on
+// every sync of every pair that uses it.
+func (a *App) warnDatesOnce(c remote.Client, pair config.Pair) {
+	dates, ok := c.(interface{ DateWarning() string })
+	if !ok || pair.Direction == config.DirDownload {
+		return
+	}
+	warning := dates.DateWarning()
+	if warning == "" {
+		return
+	}
+	a.mu.Lock()
+	done := a.dated[pair.ConnectionID]
+	if a.dated == nil {
+		a.dated = map[string]bool{}
+	}
+	a.dated[pair.ConnectionID] = true
+	a.mu.Unlock()
+	if !done {
+		a.Log(pair.Name, "warn", warning)
+	}
+}

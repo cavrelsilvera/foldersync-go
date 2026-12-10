@@ -41,6 +41,7 @@ type Summary struct {
 	deferredFiles   []deferredDeletion
 	remoteScanned   bool
 	connectionLost  bool
+	up, down        directionTotal // finished transfers, for the finished line
 }
 
 // MassDeleteError stops a run that would delete most of the tracked files.
@@ -271,11 +272,6 @@ func syncPairWithOptions(ctx context.Context, pair config.Pair, machine string, 
 		return Summary{}, err
 	}
 	r.filter = filter
-	if dates, ok := c.(interface{ DateWarning() string }); ok && pair.Direction != config.DirDownload {
-		if warning := dates.DateWarning(); warning != "" {
-			log("warn", warning)
-		}
-	}
 	if pair.Protocol() == config.ProtocolSFTP || pair.Protocol() == config.ProtocolFTP {
 		r.resume, _ = c.(remote.Resumable)
 		if r.resume != nil {
@@ -643,6 +639,7 @@ func (r *run) upload(rel string, expect *ritem) (result error) {
 	if err != nil {
 		return err
 	}
+	began := time.Now()
 	defer func() { progress.finish(result, r.ctx.Err() != nil) }()
 	if err := r.ensureRemoteDir(path.Dir(final)); err != nil {
 		return fmt.Errorf("could not access the remote upload folder %q: %w", path.Dir(final), err)
@@ -697,10 +694,7 @@ func (r *run) upload(rel string, expect *ritem) (result error) {
 	} else if r.pair.Protocol() == config.ProtocolSFTP && !st.ModTime.Equal(fi1.ModTime().Truncate(time.Second)) {
 		r.warn("%s: the SFTP server changed the modified date after publishing the file", rel)
 	}
-	r.mu.Lock()
-	r.sum.Uploaded++
-	r.mu.Unlock()
-	r.info("uploaded %s", rel)
+	r.transferDone(rel, true, fi1.Size(), progress, began)
 	return r.db.Put(r.pair.ID, rel, store.Rec{LSize: fi1.Size(), LMtime: fi1.ModTime().UnixNano(), RVer: st.Version()})
 }
 
@@ -746,6 +740,7 @@ func (r *run) download(rel string, expect *litem, rit ritem) (result error) {
 	if err != nil {
 		return err
 	}
+	began := time.Now()
 	defer func() { progress.finish(result, r.ctx.Err() != nil) }()
 	if err := r.mkdirLocal(filepath.Dir(final)); err != nil {
 		return err
@@ -809,10 +804,7 @@ func (r *run) download(rel string, expect *litem, rit ritem) (result error) {
 	if err != nil {
 		return err
 	}
-	r.mu.Lock()
-	r.sum.Downloaded++
-	r.mu.Unlock()
-	r.info("downloaded %s", rel)
+	r.transferDone(rel, false, rit.Size, progress, began)
 	return r.db.Put(r.pair.ID, rel, store.Rec{LSize: fi.Size(), LMtime: fi.ModTime().UnixNano(), RVer: rit.Ver})
 }
 

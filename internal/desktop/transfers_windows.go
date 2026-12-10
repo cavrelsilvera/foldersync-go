@@ -610,19 +610,7 @@ func transferFraction(view core.TransferView) int {
 	return 0
 }
 
-func transferSize(bytes int64) string {
-	if bytes < 1024 {
-		return fmt.Sprintf("%d B", bytes)
-	}
-	value := float64(bytes)
-	for _, unit := range []string{"KiB", "MiB", "GiB", "TiB", "PiB", "EiB"} {
-		value /= 1024
-		if value < 1024 {
-			return fmt.Sprintf("%.1f %s", value, unit)
-		}
-	}
-	return fmt.Sprintf("%d B", bytes)
-}
+func transferSize(bytes int64) string { return core.FormatSize(bytes) }
 
 // paintMark centers the mark on the widget; a buffered canvas reports the
 // size of its memory bitmap, not of the widget.

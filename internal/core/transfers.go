@@ -75,6 +75,14 @@ func (p *transferProgress) startAt(offset int64) {
 	}
 }
 
+// resumedAt is the byte the transfer started from; 0 when it started fresh.
+func (p *transferProgress) resumedAt() int64 {
+	if p == nil {
+		return 0
+	}
+	return p.resumed.Load()
+}
+
 func (p *transferProgress) setBytes(total int64) {
 	if p != nil {
 		p.bytes.Store(total)

@@ -32,6 +32,7 @@ type App struct {
 
 	mu      sync.Mutex
 	probed  map[string]bool // SFTP connections checked for upload resume this run
+	dated   map[string]bool // connections that showed their date warning this run
 	limits  connectionLimits
 	joins   map[string]chan struct{} // running syncs that take local changes
 	status  map[string]*PairStatus
@@ -464,6 +465,7 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 	defer c.Close()
 	opts := a.runOptions(cfg, pair)
 	a.probeUploadResume(c, pair, &opts)
+	a.warnDatesOnce(c, pair)
 	join := make(chan struct{}, 1)
 	opts.join = join
 	a.mu.Lock()
@@ -495,8 +497,9 @@ func (a *App) runPair(ctx context.Context, cfg config.Config, pair config.Pair, 
 		if sum.Waiting > 0 {
 			waiting = fmt.Sprintf(", %d still being written", sum.Waiting)
 		}
-		a.Log(pair.Name, "info", fmt.Sprintf("%s finished: %d up, %d down, %d deleted, %d conflicts, %d errors%s",
-			runLabel, sum.Uploaded, sum.Downloaded, sum.DeletedLocal+sum.DeletedRemote, sum.Conflicts, sum.Errors, waiting))
+		a.Log(pair.Name, "info", fmt.Sprintf("%s finished: %d up, %d down, %d deleted, %d conflicts, %d errors%s%s",
+			runLabel, sum.Uploaded, sum.Downloaded, sum.DeletedLocal+sum.DeletedRemote, sum.Conflicts, sum.Errors, waiting,
+			sum.transferTotals()))
 	}
 	if sum.Errors > 0 {
 		return sum, fmt.Errorf("%d files failed; see the activity log", sum.Errors)

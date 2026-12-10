@@ -134,8 +134,10 @@ Use **Recent results** to see completed and failed attempts during a sync.
 The Windows **Transfers** tab includes progress bars for active files and
 the selected transfer. **Activity** shows searchable entries with full
 details for the selected event, including transfer starts, resume offsets,
-and results. **Clear log** asks before clearing all entries for the selected
-day. Log retention is under **Settings**.
+and results. Each finished upload or download records its size, the time it
+took, and its average speed, and each sync's finished line adds the totals
+and average speed per direction. **Clear log** asks before clearing all
+entries for the selected day. Log retention is under **Settings**.
 
 Use **Pause all** in the Windows footer to stop the current sync and hold
 queued and scheduled runs and local folder monitoring. **Resume all** lets
