@@ -12,6 +12,10 @@ import (
 
 var ErrNotFound = errors.New("not found on the server")
 
+// ErrAuthFailed matches a sign-in the server rejected (bad user name or
+// password). Callers must not retry it: repeated attempts can lock the account.
+var ErrAuthFailed = errors.New("the server rejected the user name or password")
+
 type Entry struct {
 	Path, Name  string
 	IsDir       bool

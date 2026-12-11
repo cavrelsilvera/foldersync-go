@@ -36,8 +36,8 @@ func retryDelay(attempt int) time.Duration {
 // serverUnavailable reports whether err looks like the server being down or
 // starting up rather than a problem with the pair or its files.
 func (a *App) serverUnavailable(pair config.Pair, err error) bool {
-	if err == nil {
-		return false
+	if err == nil || IsAuthFailure(err) {
+		return false // retrying a rejected login can lock the account
 	}
 	var alert tls.AlertError
 	var header tls.RecordHeaderError
@@ -99,7 +99,7 @@ func (a *App) clearRetry(id string) {
 // that were removed or set inactive. Holds a.mu.
 func (a *App) dueRetry(cfg config.Config, now time.Time) (*config.Pair, *retryState) {
 	for id := range a.retry {
-		if p, ok := a.findPair(id); !ok || p.Disabled {
+		if p, ok := a.findPair(id); !ok || p.Disabled || a.authBlockedLocked(cfg, p) {
 			a.clearRetry(id)
 		}
 	}
@@ -116,7 +116,8 @@ func (a *App) dueRetry(cfg config.Config, now time.Time) (*config.Pair, *retrySt
 // probeServer is the cheap check before a retry: open the pair's remote folder.
 // It reports whether the full run should start: the server answered, or it
 // failed in a way that is not about being unavailable, so the run records it.
-func (a *App) probeServer(ctx context.Context, cfg config.Config, pair config.Pair) bool {
+// A rejected login is returned so the caller stops instead of logging in again.
+func (a *App) probeServer(ctx context.Context, cfg config.Config, pair config.Pair) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	c, err := a.client(ctx, cfg, pair.Protocol(), pair.ConnectionID)
@@ -124,7 +125,7 @@ func (a *App) probeServer(ctx context.Context, cfg config.Config, pair config.Pa
 		defer c.Close()
 		_, err = c.Stat(ctx, pair.Remote)
 	}
-	return ctx.Err() == nil && !a.serverUnavailable(pair, err)
+	return ctx.Err() == nil && !a.serverUnavailable(pair, err), err
 }
 
 // RetryNow checks the server for a pair that is waiting to retry, without

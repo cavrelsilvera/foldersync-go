@@ -218,6 +218,16 @@ func New(ctx context.Context, address, user, password, fingerprint string) (*Cli
 	return &Client{cur: s, dial: dial, scope: address + "\x00" + user + "\x00" + pin.digest}, nil
 }
 
+// SignInRejected reports whether a handshake error is the server refusing the
+// password, including a disconnect for too many failed attempts. The ssh
+// package has no error type for these. Host key and network errors are not.
+func SignInRejected(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "ssh: unable to authenticate") ||
+		strings.Contains(msg, "too many authentication failures") ||
+		strings.Contains(msg, "no more authentication methods")
+}
+
 func connect(ctx context.Context, address, user, password, fingerprint string, pin hostFingerprint) (*session, error) {
 	conn, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", address)
 	if err != nil {
@@ -248,6 +258,9 @@ func connect(ctx context.Context, address, user, password, fingerprint string, p
 		},
 	})
 	if err != nil {
+		if SignInRejected(err) {
+			return nil, fmt.Errorf("SFTP sign-in failed: %w: %w", remote.ErrAuthFailed, err)
+		}
 		return nil, fmt.Errorf("SFTP sign-in failed: %w", err)
 	}
 	client := ssh.NewClient(cc, channels, requests)

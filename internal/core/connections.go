@@ -189,5 +189,6 @@ func (a *App) saveConnection(profile, prior config.Connection, password string) 
 	}
 	a.limiters(profile)
 	a.Log("", "info", profile.Name+" connection saved")
+	a.connectionSavedAuth(prior, profile)
 	return profile.ID, nil
 }
