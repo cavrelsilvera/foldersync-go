@@ -113,7 +113,7 @@ function render() {
   }
   for (const p of s.pairs) box.append(pairCard(p));
   $('addPair').disabled = !s.connections.some(c => c.address);
-  $('syncAll').disabled = !s.pairs.some(p => !p.paused && !p.disabled && !p.status.running && !p.status.queued && !p.status.needsConfirm);
+  $('syncAll').disabled = !s.pairs.some(p => !p.paused && !p.disabled && !p.status.running && !p.status.queued && !p.status.needsConfirm && !p.status.authFailed);
 
   const busy = s.pairs.some(p => p.status.running), bad = s.pairs.some(p => p.status.lastError);
   const c = $('conn');

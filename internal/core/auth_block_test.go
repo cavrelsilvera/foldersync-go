@@ -196,3 +196,46 @@ func TestAuthFailureIsNotServerUnavailable(t *testing.T) {
 		t.Fatal("control: a 404 on a synced remote folder should still retry")
 	}
 }
+
+func TestSyncAllSkipsLoginBlockedPairs(t *testing.T) {
+	f := newAuthFixture(t)
+	defer f.app.Close()
+	queued := func() map[string]bool {
+		f.app.mu.Lock()
+		defer f.app.mu.Unlock()
+		got := map[string]bool{}
+		for id := range f.app.trigger {
+			got[id] = f.app.st(id).Queued
+		}
+		return got
+	}
+
+	// Sync all queued every pair, then the first run's login fails.
+	f.app.SyncAll()
+	f.app.mu.Lock()
+	delete(f.app.trigger, f.first.ID) // the worker took "first" and ran it
+	f.app.st(f.first.ID).Queued = false
+	f.app.mu.Unlock()
+	f.fail(t, f.first, &dav.StatusError{Code: 401}, Summary{})
+	if got := queued(); got["same"] || !got["own"] || len(got) != 1 {
+		t.Fatalf("queued runs after the block: %v, want only own", got)
+	}
+	f.app.mu.Lock()
+	if f.app.st("same").Queued {
+		t.Error("the dropped run still shows as queued")
+	}
+	delete(f.app.trigger, "own")
+	f.app.mu.Unlock()
+
+	f.app.SyncAll()
+	if got := queued(); got["first"] || got["same"] || !got["own"] {
+		t.Fatalf("Sync all queued a login-blocked pair: %v", got)
+	}
+	// The pair's own Sync now still tries once.
+	if err := f.app.SyncNow(f.same.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := queued(); !got["same"] {
+		t.Fatalf("Sync now on a blocked pair was not queued: %v", got)
+	}
+}

@@ -84,6 +84,10 @@ func (a *App) blockAuthLocked(cfg config.Config, p config.Pair) {
 		if k, ok := a.pairAuthKey(cfg, other); ok && k == key {
 			a.clearRetry(other.ID)
 			delete(a.changed, other.ID)
+			if _, queued := a.trigger[other.ID]; queued && other.ID != p.ID {
+				delete(a.trigger, other.ID) // each would sign in again
+				a.st(other.ID).Queued = false
+			}
 		}
 	}
 	if !a.authBlocked[key].IsZero() {
