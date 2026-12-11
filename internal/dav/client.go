@@ -45,6 +45,12 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: HTTP %d", e.Method, e.Path, e.Code)
 }
 
+// Is makes a 401 match remote.ErrAuthFailed. A 403 is left out: it usually
+// means no permission on one folder, not a wrong password.
+func (e *StatusError) Is(target error) bool {
+	return target == remote.ErrAuthFailed && e.Code == http.StatusUnauthorized
+}
+
 // ShareError is a 405 or 501 on a path below the root: the server does not
 // serve that path over WebDAV, often because its shared folder is missing.
 type ShareError struct {

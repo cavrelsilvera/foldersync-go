@@ -201,7 +201,7 @@ func describeX509Error(err error, host string) Friendly {
 
 // The ssh package has no error type for a rejected sign-in.
 func sshSignInRejected(err error) bool {
-	return strings.Contains(err.Error(), "ssh: unable to authenticate")
+	return sshfs.SignInRejected(err)
 }
 
 func describeRemoteError(err error, remote string) Friendly {

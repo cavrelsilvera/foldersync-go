@@ -76,6 +76,14 @@ func (e *ReplyError) Error() string {
 	return fmt.Sprintf("the FTP server answered %d to %s %s: %s", e.Code, e.Op, e.Path, msg)
 }
 
+// signInOp names the USER/PASS exchange in a ReplyError.
+const signInOp = "sign-in as"
+
+// Is makes reply 530 to the sign-in match remote.ErrAuthFailed.
+func (e *ReplyError) Is(target error) bool {
+	return target == remote.ErrAuthFailed && e.Code == 530 && e.Op == signInOp
+}
+
 // Code returns the FTP reply code in err, or 0.
 func Code(err error) int {
 	var reply *ReplyError
@@ -231,7 +239,7 @@ func (c *Client) dial(ctx context.Context, listHidden bool) (*ftp.ServerConn, er
 	}
 	if err := conn.Login(c.opt.User, c.opt.Password); err != nil {
 		conn.Quit()
-		return nil, wrap(err, "sign-in as", c.opt.User)
+		return nil, wrap(err, signInOp, c.opt.User)
 	}
 	return conn, nil
 }

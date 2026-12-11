@@ -48,6 +48,7 @@ type App struct {
 	pauseInterrupted   bool
 	offlineConnections map[string]bool        // accessed by the sync worker
 	retry              map[string]*retryState // pairs waiting for the server to come back
+	authBlocked        map[string]time.Time   // accounts whose login failed, by authKey
 
 	pairEditMu sync.Mutex
 	transfers  transferMonitor
@@ -82,6 +83,9 @@ type PairStatus struct {
 	// again at this time. RetryTried is when it last tried.
 	RetryAt    time.Time `json:"retryAt"`
 	RetryTried time.Time `json:"retryTried"`
+	// AuthFailed: the login of this pair's account failed; automatic sync
+	// waits until the connection is saved or a manual sync logs in.
+	AuthFailed bool `json:"authFailed,omitempty"`
 }
 
 type LogEntry struct {
@@ -112,6 +116,7 @@ func Open(dir string, wait time.Duration) (*App, error) {
 		return nil, err
 	}
 	a := &App{Dir: dir, cfg: cfg, db: db, status: map[string]*PairStatus{}, trigger: map[string]bool{}, changed: map[string]bool{}, retry: map[string]*retryState{},
+		authBlocked: loadAuthBlocks(dir),
 		hold: map[string]int{}, wake: make(chan struct{}, 1)}
 	a.logMu.Lock()
 	a.openLog()
@@ -235,10 +240,14 @@ func (a *App) loop(ctx context.Context, interval time.Duration) {
 func (a *App) pickAutomatic(pairs []config.Pair, now time.Time, interval time.Duration) *config.Pair {
 	var pick *config.Pair
 	var oldest time.Time
+	cfg := a.cfg.Get()
 	for i := range pairs {
 		p := &pairs[i]
 		if !p.AutoSync || p.Disabled || a.hold[p.ID] != 0 || a.retry[p.ID] != nil {
 			continue // a pending retry decides when the pair runs again
+		}
+		if a.authBlockedLocked(cfg, *p) {
+			continue // retrying a rejected login can lock the account
 		}
 		st := a.st(p.ID)
 		due := !st.LastEnd.After(now.Add(-p.CheckInterval(interval))) || a.changed[p.ID]
@@ -278,9 +287,13 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 		if p, r := a.dueRetry(cfg, started); p != nil {
 			if !r.ready {
 				a.mu.Unlock()
-				ok := a.probeServer(ctx, cfg, *p)
+				ok, err := a.probeServer(ctx, cfg, *p)
 				a.mu.Lock()
-				if a.retry[p.ID] == r && ctx.Err() == nil {
+				if IsAuthFailure(err) {
+					s := a.st(p.ID)
+					s.LastError, s.ErrorText = err.Error(), AuthBlockedText
+					a.blockAuthLocked(cfg, *p)
+				} else if a.retry[p.ID] == r && ctx.Err() == nil {
 					if ok {
 						r.ready = true
 					} else {
@@ -343,6 +356,7 @@ func (a *App) runNext(ctx context.Context, interval time.Duration) bool {
 		s.NeedsConfirm = errors.As(err, &md)
 	}
 	if !stopped {
+		a.noteAuthResult(cfg, *pick, sum, err, s)
 		a.noteRunForRetry(*pick, mode, err, s, s.LastEnd)
 	}
 	return true
@@ -579,9 +593,10 @@ func (a *App) PairViews() []PairView {
 func (a *App) pairViews(pairs []config.Pair) []PairView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	cfg := a.cfg.Get()
 	views := make([]PairView, 0, len(pairs))
 	for _, p := range pairs {
-		views = append(views, PairView{p, *a.st(p.ID)})
+		views = append(views, PairView{p, a.authStatusLocked(cfg, p, *a.st(p.ID))})
 	}
 	return views
 }
@@ -857,6 +872,7 @@ func (a *App) SavePairWith(ctx context.Context, p config.Pair, onPathChange stri
 			return p, err
 		}
 		a.Log(p.Name, "info", "folder pair now points at "+p.Local+" and remote folder "+p.Remote+" over "+p.Protocol()+"; both will be compared from scratch")
+		a.connectionSavedAuth(profile)
 		return p, nil
 	}
 	if err := a.storePair(p); err != nil {
@@ -874,6 +890,7 @@ func (a *App) SavePairWith(ctx context.Context, p config.Pair, onPathChange stri
 	s.NeedsConfirm = false
 	a.mu.Unlock()
 	a.Log(p.Name, "info", "folder pair saved")
+	a.connectionSavedAuth(profile)
 	return p, nil
 }
 
