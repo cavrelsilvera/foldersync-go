@@ -38,6 +38,9 @@ const (
 	enableToSyncTip = "Set this pair to Active to sync it"
 )
 
+// Pause all stops the folder monitor.
+const monitorPausedState = "Paused by Pause all"
+
 type desktop struct {
 	tray          *desktopTray // nil without a notification area
 	closeAction   string       // what the close button does; empty asks
@@ -438,7 +441,11 @@ func (d *desktop) refresh() {
 		if pair.Disabled {
 			state = disabledState
 		}
-		rows = append(rows, pairRow{pair.ID, [6]string{pair.Name, pair.Local, pair.Remote, directionName(pair.Direction), state, d.monitor.watches[pair.ID].label()}})
+		monitor := d.monitor.watches[pair.ID].label()
+		if paused && pair.MonitorLocal && !pair.Disabled {
+			monitor = monitorPausedState
+		}
+		rows = append(rows, pairRow{pair.ID, [6]string{pair.Name, pair.Local, pair.Remote, directionName(pair.Direction), state, monitor}})
 	}
 	d.model.rows = rows
 	state := fmt.Sprintf("%d folder pairs", len(rows))

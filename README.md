@@ -191,11 +191,13 @@ there are no files to transfer.
 
 ## Windows folder monitor
 
-When adding or editing a folder pair, check **Show local folder changes while
+When adding or editing a folder pair, check **Monitor local folder changes while
 FolderSync is open**, then save the pair. FolderSync remembers the choice
 for that pair. Monitoring is off by default. It watches the pair’s local
 folder and subfolders while the app is open or minimized to the notification
-area. It works with local drives.
+area. It works with local drives. The pair's card shows **Local folder
+monitor:** with the monitor's state; while **Pause all** is on it reads
+**paused by Pause all**, and monitoring starts again on **Resume all**.
 
 On a pair with automatic sync, a local change starts an automatic sync
 about 3 seconds after the folder has been quiet, so files that are still

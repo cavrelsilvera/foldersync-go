@@ -535,9 +535,9 @@ func cardView(pair core.PairView, row pairRow, watch *directoryWatch, connection
 			v.summary += " Deletions are waiting for a manual sync."
 		}
 	}
-	monitor := "Local folder monitor: " + strings.ToLower(row.cells[5]) + "."
-	if watch == nil && !pair.MonitorLocal {
-		monitor = "Local folder monitor off."
+	monitor := "Local folder monitor: off."
+	if state := row.cells[5]; state != "" {
+		monitor = "Local folder monitor: " + strings.ToLower(state[:1]) + state[1:] + "."
 	}
 	automatic := " Automatic sync off."
 	if pair.AutoSync {

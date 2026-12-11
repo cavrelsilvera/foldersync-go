@@ -455,7 +455,7 @@ func (p *pairEditor) syncPage() ui.TabPage {
 			),
 			pairOptionsGroup("Manual sync and change notices",
 				pairCheck(&p.include, "Include this pair in Sync all", !p.original.Paused, "Include this pair when you click Sync all. Sync selected and automatic sync work independently."),
-				pairCheck(&p.monitorLocal, "Show local folder changes while FolderSync is open", p.original.MonitorLocal, "Show a notice when local files change. The notice itself does not start a sync."),
+				pairCheck(&p.monitorLocal, "Monitor local folder changes while FolderSync is open", p.original.MonitorLocal, "Show a notice when local files change. The notice itself does not start a sync."),
 			),
 			pairOptionsGroup("Status",
 				ui.ComboBox{AssignTo: &p.status, Model: []string{"Active", "Inactive"}, CurrentIndex: statusIndex(p.original.Disabled),
