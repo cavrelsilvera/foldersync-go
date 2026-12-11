@@ -22,7 +22,7 @@ import (
 	"foldersync/internal/store"
 )
 
-const Version = "0.2.60"
+const Version = "0.2.61"
 
 // App is the sync engine shared by the desktop and browser interfaces.
 type App struct {
