@@ -434,7 +434,7 @@ func (d *desktop) refresh() {
 		if st.Queued {
 			queued++
 		}
-		if !pair.Paused && !pair.Disabled && !st.NeedsConfirm && !st.Running && !st.Queued {
+		if !pair.Paused && !pair.Disabled && !st.NeedsConfirm && !st.Running && !st.Queued && !st.AuthFailed {
 			available++
 		}
 		state := pairState(st)

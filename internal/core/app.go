@@ -950,9 +950,10 @@ func (a *App) SyncNow(id string, allowDeletes bool) error {
 func (a *App) SyncAll() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, p := range a.cfg.Get().Pairs {
-		if p.Paused || p.Disabled || a.hold[p.ID] != 0 {
-			continue
+	cfg := a.cfg.Get()
+	for _, p := range cfg.Pairs {
+		if p.Paused || p.Disabled || a.hold[p.ID] != 0 || a.authBlockedLocked(cfg, p) {
+			continue // a blocked login is tried only by the pair's own Sync now
 		}
 		st := a.st(p.ID)
 		if !st.Running && !st.NeedsConfirm {
