@@ -54,6 +54,8 @@ func Start(app *core.App) (*Server, error) {
 	mux.HandleFunc("POST /api/server", s.serverSave)
 	mux.HandleFunc("POST /api/sftp/test", s.sftpTest)
 	mux.HandleFunc("POST /api/sftp", s.sftpSave)
+	mux.HandleFunc("POST /api/network/test", s.networkTest)
+	mux.HandleFunc("POST /api/network", s.networkSave)
 	mux.HandleFunc("POST /api/pairs", s.pairSave)
 	mux.HandleFunc("POST /api/pairs/preview-change", s.pairPreview)
 	mux.HandleFunc("POST /api/pairs/subfolders", s.pairSubfolders)
@@ -167,6 +169,11 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		reply(w, settings, err)
 		return
 	}
+	if query.Get("transport") == config.ProtocolNetwork {
+		settings, err := s.app.NetworkSettingsFor(id)
+		reply(w, settings, err)
+		return
+	}
 	settings, err := s.app.WebDAVSettings(id)
 	reply(w, settings, err)
 }
@@ -206,6 +213,25 @@ func (s *Server) sftpSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := s.app.SaveSFTPConnection(r.Context(), input)
+	reply(w, map[string]string{"connectionId": id}, err)
+}
+
+func (s *Server) networkTest(w http.ResponseWriter, r *http.Request) {
+	var input core.NetworkInput
+	if err := read(r, &input); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	reply(w, s.app.TestNetwork(r.Context(), input), nil)
+}
+
+func (s *Server) networkSave(w http.ResponseWriter, r *http.Request) {
+	var input core.NetworkInput
+	if err := read(r, &input); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	id, err := s.app.SaveNetwork(r.Context(), input)
 	reply(w, map[string]string{"connectionId": id}, err)
 }
 
