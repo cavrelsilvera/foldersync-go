@@ -123,6 +123,7 @@ type Pair struct {
 	Include           []string `json:"include,omitempty"`        // only these files when set (wildcards or re:)
 	Ignore            []string `json:"ignore,omitempty"`         // never these files
 	SkipSubfolders    bool     `json:"skipSubfolders,omitempty"` // only files directly in the pair folder
+	SkipRootFiles     bool     `json:"skipRootFiles,omitempty"`  // off "Include files in the top folder"
 	// ExcludeFolders are folders left out of the sync: relative paths with /,
 	// no patterns. Missing means none.
 	ExcludeFolders []string `json:"excludeFolders,omitempty"`
@@ -278,6 +279,9 @@ func (p *Pair) Normalize() error {
 		return err
 	}
 	p.ExcludeFolders = folders
+	if p.SkipSubfolders && p.SkipRootFiles {
+		return errors.New("turn on Include subfolders or Include files in the top folder; with both off nothing syncs")
+	}
 	if !KnownProtocol(p.Protocol()) {
 		return errors.New("unknown transfer protocol")
 	}
