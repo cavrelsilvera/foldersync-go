@@ -208,6 +208,9 @@ func WhyLeftOut(p config.Pair, rel string) (string, error) {
 			return "matches Ignore pattern " + line, nil
 		}
 	}
+	if p.SkipRootFiles && len(parts) == 1 {
+		return "Include files in the top folder is off", nil
+	}
 	if !filter.Included(rel) {
 		return "not in Only include", nil
 	}

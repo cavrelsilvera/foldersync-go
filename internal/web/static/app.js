@@ -608,6 +608,7 @@ function openPair(p) {
   $('pFollow').checked = p ? p.followLinks : false;
   $('pHard').checked = p ? p.preserveHardlinks : false;
   $('pSubfolders').checked = !p?.skipSubfolders;
+  $('pRootFiles').checked = !p?.skipRootFiles;
   $('pSystem').checked = !p?.syncTempFiles;
   $('pMovePermanent').checked = !!p?.deleteSourcePermanently;
   $('pTrashDays').value = p?.trashDays || 0;
@@ -635,7 +636,7 @@ function formPair() {
     name: $('pName').value.trim(), local: $('pLocal').value.trim(), remote: $('pRemote').value.trim(),
     direction: $('pDirection').value, oneWayMode: mode, conflict: $('pConflict').value,
     followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
-    skipSubfolders: !$('pSubfolders').checked, syncTempFiles: !$('pSystem').checked,
+    skipSubfolders: !$('pSubfolders').checked, skipRootFiles: !$('pRootFiles').checked, syncTempFiles: !$('pSystem').checked,
     moveSource: move, deleteSourcePermanently: move && $('pMovePermanent').checked,
     trashDays: Math.max(0, Math.round(Number($('pTrashDays').value) || 0)),
     include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value),

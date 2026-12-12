@@ -19,6 +19,7 @@ type Filter struct {
 	include, ignore []*regexp.Regexp
 	ignoreLines     []string         // the Ignore lines, for IgnoredBy
 	topOnly         bool             // files directly in the pair folder only
+	skipRoot        bool             // no files directly in the pair folder
 	system          []*regexp.Regexp // TempPatterns, when the pair skips them
 	folders         []string         // excluded folders, in folderKey form
 }
@@ -147,7 +148,7 @@ func (f *Filter) Skip(rel string, dir bool) bool {
 	if matchAny(f.ignore, rel) || matchAny(f.system, rel) || f.excludedFolder(rel) {
 		return true
 	}
-	return !dir && len(f.include) > 0 && !matchAny(f.include, rel)
+	return !dir && !f.Included(rel)
 }
 
 // Ignored reports whether rel or one of its folders matches Ignore.
@@ -166,9 +167,16 @@ func (f *Filter) Ignored(rel string) bool {
 	return false
 }
 
-// Included reports whether a file at rel passes Only include.
+// Included reports whether a file at rel passes Only include and, when the
+// pair leaves them out, is not directly in the pair folder.
 func (f *Filter) Included(rel string) bool {
-	return f == nil || len(f.include) == 0 || matchAny(f.include, rel)
+	if f == nil {
+		return true
+	}
+	if f.skipRoot && !strings.Contains(rel, "/") {
+		return false
+	}
+	return len(f.include) == 0 || matchAny(f.include, rel)
 }
 
 func matchAny(list []*regexp.Regexp, rel string) bool {
@@ -207,13 +215,13 @@ func mustPattern(line string) string {
 // every folder gets a nil filter.
 func PairFilter(p Pair) (*Filter, error) {
 	f, err := NewFilter(p.Include, p.Ignore)
-	if err != nil || !p.SkipSubfolders && p.SyncTempFiles && len(p.ExcludeFolders) == 0 {
+	if err != nil || !p.SkipSubfolders && !p.SkipRootFiles && p.SyncTempFiles && len(p.ExcludeFolders) == 0 {
 		return f, err
 	}
 	if f == nil {
 		f = &Filter{}
 	}
-	f.topOnly = p.SkipSubfolders
+	f.topOnly, f.skipRoot = p.SkipSubfolders, p.SkipRootFiles
 	for _, folder := range p.ExcludeFolders {
 		if clean, err := CleanFolder(folder); err == nil {
 			f.folders = append(f.folders, folderKey(clean))

@@ -91,7 +91,7 @@ type pairEditor struct {
 	message, summary                         *walk.Label
 	includeBox, ignoreBox                    *walk.TextEdit
 	includeNote, ignoreNote                  *walk.Label
-	subfolders, systemFiles                  *walk.CheckBox
+	subfolders, rootFiles, systemFiles       *walk.CheckBox
 	movePanel                                *walk.Composite
 	moveOnce, deleteSource                   *walk.CheckBox
 	trashNote, conflictLabel, modeLabel      *walk.Label
@@ -244,6 +244,8 @@ func (p *pairEditor) foldersPage() ui.TabPage {
 		ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 10}, Children: []ui.Widget{
 			ui.CheckBox{AssignTo: &p.subfolders, Text: "Include subfolders", Checked: !p.original.SkipSubfolders, OnCheckedChanged: p.subfoldersChanged,
 				ToolTipText: "When off, only files directly in the pair folder sync. Subfolders are left alone on both sides: never copied, changed or deleted."},
+			ui.CheckBox{AssignTo: &p.rootFiles, Text: "Include files in the top folder", Checked: !p.original.SkipRootFiles, OnCheckedChanged: p.treeChanged,
+				ToolTipText: "When off, files directly in the pair folder are left alone on both sides: never copied, changed, deleted or moved to trash. Ticked subfolders still sync."},
 			ui.Label{Text: "Untick a folder below to leave it and everything in it out of the sync.", TextColor: mutedText},
 			ui.HSpacer{},
 		}},
@@ -355,6 +357,9 @@ func (p *pairEditor) editedPair() config.Pair {
 	}
 	if p.subfolders != nil {
 		pair.SkipSubfolders = !p.subfolders.Checked()
+	}
+	if p.rootFiles != nil {
+		pair.SkipRootFiles = !p.rootFiles.Checked()
 	}
 	if p.systemFiles != nil {
 		pair.SyncTempFiles = !p.systemFiles.Checked()
@@ -782,7 +787,7 @@ func (p *pairEditor) updateControls() {
 		return
 	}
 	idle := !p.job.active
-	for _, control := range []walk.Widget{p.name, p.local, p.remote, p.localBrowse, p.connection, p.direction, p.follow, p.hardLinks, p.include, p.subfolders, p.systemFiles, p.monitorLocal, p.autoSync, p.cancel} {
+	for _, control := range []walk.Widget{p.name, p.local, p.remote, p.localBrowse, p.connection, p.direction, p.follow, p.hardLinks, p.include, p.subfolders, p.rootFiles, p.systemFiles, p.monitorLocal, p.autoSync, p.cancel} {
 		control.SetEnabled(idle)
 	}
 	p.includeBox.SetEnabled(idle)
@@ -854,6 +859,7 @@ func (p *pairEditor) prepareSave() {
 	pair.Disabled = p.status.CurrentIndex() == 1
 	pair.Include, pair.Ignore = config.FilterLines(p.includeBox.Text()), config.FilterLines(p.ignoreBox.Text())
 	pair.SkipSubfolders = !p.subfolders.Checked()
+	pair.SkipRootFiles = !p.rootFiles.Checked()
 	pair.SyncTempFiles = !p.systemFiles.Checked()
 	pair.ExcludeFolders = slices.Clone(p.tree.exclude)
 	if pair.Disabled && !p.original.Disabled && p.owner.busy(pair.ID) && !confirmDisable(p.dialog, pair.Name) {
