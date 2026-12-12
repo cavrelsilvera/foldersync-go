@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let state = null, lastSeq = 0, logs = [], pin = '', allowExpired = false, srvDirty = false, sftpDirty = false, editing = null, browse = null;
-let savedWebDAV = null;
+let savedWebDAV = null, netLoaded = false;
 
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -124,6 +124,11 @@ function render() {
   renderProfileOptions('sftpProfile', 'sftp');
   if (!srvDirty && !$('srvProfile').value) displayWebDAV(s.server);
   if (!sftpDirty && !$('sftpProfile').value) displaySFTP(s.sftp);
+  renderProfileOptions('netProfile', 'network');
+  if (!netLoaded) {
+    netLoaded = true;
+    selectNetwork($('netProfile').value);
+  }
 }
 
 function renderProfileOptions(control, protocol) {
@@ -144,7 +149,8 @@ function profileLabel(profile) {
 function profileName(pair) {
   const protocol = pair.transport || 'webdav';
   const selected = state.connections.find(p => p.protocol === protocol && p.id === (pair.connectionId || ''));
-  return selected ? selected.name : (protocol === 'sftp' ? 'SFTP' : 'WebDAV');
+  if (selected) return selected.name;
+  return protocol === 'sftp' ? 'SFTP' : protocol === 'network' ? 'Network folder' : 'WebDAV';
 }
 
 function displayWebDAV(s) {
@@ -365,6 +371,46 @@ async function saveServer() {
     await selectProfile('webdav', result.connectionId);
     msg('srvMsg', 'WebDAV connection saved.', 'ok');
   } catch (e) { msg('srvMsg', e.message, 'err'); }
+}
+
+const netFields = ['netProfile', 'netName', 'netPath', 'netTest', 'netSave'];
+
+// Network folders have only named connections and no sign-in.
+async function selectNetwork(id) {
+  $('netProfile').value = id;
+  for (const field of netFields) $(field).disabled = true;
+  try {
+    const settings = await api('/api/connection?' + new URLSearchParams({ transport: 'network', id }));
+    const profile = state.connections.find(p => p.id === id && p.protocol === 'network');
+    $('netName').value = profile ? profile.name : '';
+    $('netPath').value = settings.path || '';
+    msg('netMsg', '');
+  } catch (e) {
+    msg('netMsg', e.message, 'err');
+  } finally {
+    for (const field of netFields) $(field).disabled = false;
+  }
+}
+
+async function networkAction(save) {
+  const body = { connectionId: $('netProfile').value, name: $('netName').value.trim(), path: $('netPath').value.trim() };
+  msg('netMsg', 'Opening the network folder…');
+  for (const field of netFields) $(field).disabled = true;
+  try {
+    if (save) {
+      const result = await api('/api/network', body);
+      await refresh();
+      await selectNetwork(result.connectionId);
+      msg('netMsg', 'Network folder saved. Select it in the folder pair you want to use.', 'ok');
+    } else {
+      const result = await api('/api/network/test', body);
+      msg('netMsg', result.message + (result.detail ? ' (' + result.detail + ')' : ''), result.ok ? 'ok' : 'err');
+    }
+  } catch (e) {
+    msg('netMsg', e.message, 'err');
+  } finally {
+    for (const field of netFields) $(field).disabled = false;
+  }
 }
 
 async function sftpAction(save) {
@@ -847,6 +893,9 @@ $('sftpProfile').onchange = ev => selectProfile('sftp', ev.target.value);
 for (const id of ['sftpAddress', 'sftpUser', 'sftpPassword', 'sftpFingerprint']) $(id).addEventListener('input', () => { sftpDirty = true; });
 $('sftpTest').onclick = () => sftpAction(false);
 $('sftpSave').onclick = () => sftpAction(true);
+$('netProfile').onchange = ev => selectNetwork(ev.target.value);
+$('netTest').onclick = () => networkAction(false);
+$('netSave').onclick = () => networkAction(true);
 $('logFilter').onchange = renderLog;
 refresh();
 setInterval(refresh, 2000);

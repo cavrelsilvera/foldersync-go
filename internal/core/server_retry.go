@@ -5,11 +5,13 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"time"
 
 	"foldersync/internal/config"
 	"foldersync/internal/dav"
+	"foldersync/internal/localfs"
 )
 
 // retryDelays is the wait before each retry of a run that failed because
@@ -43,6 +45,11 @@ func (a *App) serverUnavailable(pair config.Pair, err error) bool {
 	var header tls.RecordHeaderError
 	if isConnectionFailure(err) || errors.As(err, &alert) || errors.As(err, &header) {
 		return true
+	}
+	var share *localfs.RootError
+	if errors.As(err, &share) {
+		// An offline share comes back by itself; a refused sign-in does not.
+		return !friendlyErrnoIs(err, errLogonFailure, errAccountRestricted, errSessionConflict, 5) && !errors.Is(err, os.ErrPermission)
 	}
 	var status *dav.StatusError
 	if !errors.As(err, &status) {

@@ -26,6 +26,8 @@ func limitKBps(profile config.Connection) int {
 		return profile.SFTP.LimitKBps
 	case config.ProtocolFTP:
 		return profile.FTP.LimitKBps
+	case config.ProtocolNetwork:
+		return 0 // no bandwidth limit for network folders
 	}
 	return profile.WebDAV.LimitKBps
 }

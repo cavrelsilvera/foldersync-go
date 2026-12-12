@@ -16,6 +16,9 @@ const (
 	ProtocolWebDAV = "webdav"
 	ProtocolSFTP   = "sftp"
 	ProtocolFTP    = "ftp" // FTP with explicit TLS (AUTH TLS); plain FTP is not offered
+	// ProtocolNetwork is a folder this computer opens directly: a network
+	// share, a mapped drive or a mounted share, with the signed-in user's access.
+	ProtocolNetwork = "network"
 
 	DirTwoWay   = "two-way"
 	DirUpload   = "upload"
@@ -91,13 +94,21 @@ type FTPServer struct {
 	LimitKBps int `json:"limitKBps,omitempty"`
 }
 
+// NetworkFolder is the folder a network connection maps the server path / to:
+// \\server\share\folder, a mapped drive folder such as Z:\backup, or on Linux
+// a mount path. It has no sign-in of its own.
+type NetworkFolder struct {
+	Path string `json:"path"`
+}
+
 type Connection struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Protocol string     `json:"protocol"`
-	WebDAV   Server     `json:"webdav,omitzero"`
-	SFTP     SFTPServer `json:"sftp,omitzero"`
-	FTP      FTPServer  `json:"ftp,omitzero"`
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Protocol string        `json:"protocol"`
+	WebDAV   Server        `json:"webdav,omitzero"`
+	SFTP     SFTPServer    `json:"sftp,omitzero"`
+	FTP      FTPServer     `json:"ftp,omitzero"`
+	Network  NetworkFolder `json:"network,omitzero"`
 }
 
 type Pair struct {
@@ -265,7 +276,7 @@ func (p Pair) Protocol() string {
 
 // KnownProtocol reports whether the engine has a transport for protocol.
 func KnownProtocol(protocol string) bool {
-	return protocol == ProtocolWebDAV || protocol == ProtocolSFTP || protocol == ProtocolFTP
+	return protocol == ProtocolWebDAV || protocol == ProtocolSFTP || protocol == ProtocolFTP || protocol == ProtocolNetwork
 }
 
 // Normalize fills defaults and rejects values the engine does not know.

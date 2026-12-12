@@ -429,6 +429,8 @@ func protocolName(protocol string) string {
 		return "SFTP"
 	case config.ProtocolFTP:
 		return "FTP with TLS"
+	case config.ProtocolNetwork:
+		return "Network folder"
 	}
 	return "WebDAV"
 }
@@ -807,7 +809,7 @@ func (p *pairEditor) updateControls() {
 	hint := ""
 	switch {
 	case !limits:
-		hint = "WebDAV transfers one file at a time. To set limits, choose an SFTP or FTP connection on the Folders tab."
+		hint = "WebDAV transfers one file at a time. To set limits, choose an SFTP, FTP or network folder connection on the Folders tab."
 	case p.direction.CurrentIndex() == 0:
 		hint = "This pair is set to Upload only. The download limit is disabled."
 	case p.direction.CurrentIndex() == 1:

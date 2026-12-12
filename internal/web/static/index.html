@@ -68,6 +68,20 @@
   </section>
 
   <section>
+    <div class="head"><h2>Network folder</h2></div>
+    <div class="card">
+      <div class="grid">
+        <label>Connection<select id="netProfile"><option value="new">New connection…</option></select></label>
+        <label>Name<input id="netName" placeholder="Connection name"></label>
+        <label>Folder<input id="netPath" placeholder="/mnt/nas/backup" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p class="muted">A folder this machine already has mounted, such as an SMB or NFS share. FolderSync uses it with this account's access and stores no password.</p>
+      <div id="netMsg" class="msg" role="status"></div>
+      <div class="actions"><button id="netTest">Test connection</button><button id="netSave" class="primary">Save connection</button></div>
+    </div>
+  </section>
+
+  <section>
     <div class="head"><h2>Activity</h2>
       <label class="check small"><input type="checkbox" id="logFilter"> Warnings and errors only</label></div>
     <div class="card log" id="log"><div class="muted pad">No activity yet.</div></div>
@@ -108,7 +122,7 @@
     <label>Name<input id="pName" placeholder="Documents"></label>
     <label>Folder on this machine
       <div class="pick"><input id="pLocal" spellcheck="false" required><button type="button" id="pLocalBrowse">Browse</button></div></label>
-    <label>Transfer protocol<select id="pTransport"><option value="webdav">WebDAV over HTTPS</option><option value="sftp">SFTP</option></select></label>
+    <label>Transfer protocol<select id="pTransport"><option value="webdav">WebDAV over HTTPS</option><option value="sftp">SFTP</option><option value="network">Network folder</option></select></label>
     <label>Connection<select id="pConnection"></select></label>
     <label>Folder on the server
       <div class="pick"><input id="pRemote" placeholder="/home/sync/documents" spellcheck="false" required><button type="button" id="pRemoteBrowse">Browse</button></div></label>
