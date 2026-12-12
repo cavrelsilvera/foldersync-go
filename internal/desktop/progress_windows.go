@@ -58,7 +58,7 @@ func (m *transferMeter) widget() ui.CustomWidget {
 		height = meterThickness
 	}
 	return ui.CustomWidget{
-		AssignTo: &m.control, PaintPixels: m.paint, PaintMode: ui.PaintBuffered,
+		AssignTo: &m.control, PaintPixels: releasingMeasure(m.paint), PaintMode: ui.PaintBuffered,
 		InvalidatesOnResize: true, MinSize: ui.Size{Height: height}, MaxSize: ui.Size{Height: height},
 	}
 }

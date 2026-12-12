@@ -143,7 +143,7 @@ func (p *transferPage) page() ui.TabPage {
 		},
 		ui.Composite{AssignTo: &p.empty, Visible: false, StretchFactor: 10, Layout: ui.VBox{Spacing: 6}, Children: []ui.Widget{
 			ui.VSpacer{},
-			ui.CustomWidget{AssignTo: &p.mark, PaintPixels: p.paintMark, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+			ui.CustomWidget{AssignTo: &p.mark, PaintPixels: releasingMeasure(p.paintMark), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
 				MinSize: ui.Size{Height: 56}, MaxSize: ui.Size{Height: 56}},
 			ui.Label{AssignTo: &p.emptyTitle, NoPrefix: true, Font: sectionFont, TextColor: contentInk, TextAlignment: ui.AlignCenter},
 			ui.Label{AssignTo: &p.emptyHint, NoPrefix: true, TextColor: mutedText, TextAlignment: ui.AlignCenter},

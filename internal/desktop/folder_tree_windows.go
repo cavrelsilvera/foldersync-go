@@ -79,7 +79,7 @@ type folderTree struct {
 
 func (t *folderTree) widget() ui.CustomWidget {
 	return ui.CustomWidget{
-		AssignTo: &t.control, PaintPixels: t.paint, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+		AssignTo: &t.control, PaintPixels: releasingMeasure(t.paint), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
 		Style: win.WS_TABSTOP | win.WS_VSCROLL, MinSize: ui.Size{Height: 160}, StretchFactor: 10,
 	}
 }

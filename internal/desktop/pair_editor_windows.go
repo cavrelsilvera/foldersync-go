@@ -148,7 +148,7 @@ func (p *pairEditor) create() error {
 		Layout:        ui.VBox{MarginsZero: true, Spacing: 0},
 		DefaultButton: &p.save, CancelButton: &p.cancel,
 		Children: []ui.Widget{
-			ui.CustomWidget{AssignTo: &p.route, PaintPixels: p.paintRoute, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+			ui.CustomWidget{AssignTo: &p.route, PaintPixels: releasingMeasure(p.paintRoute), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
 				MinSize: ui.Size{Height: routeHeight}, MaxSize: ui.Size{Height: routeHeight}},
 			ui.Composite{Layout: ui.VBox{Margins: ui.Margins{Left: 16, Top: 12, Right: 16, Bottom: 14}, Spacing: 10}, Children: []ui.Widget{
 				ui.TabWidget{AssignTo: &p.tabs, OnCurrentIndexChanged: p.tabChanged,
@@ -604,7 +604,7 @@ func (p *pairEditor) filtersPage() ui.TabPage {
 		}},
 		panel(
 			ui.Label{Text: "Folders left out in the Folders tab", Font: primaryFont},
-			ui.CustomWidget{AssignTo: &p.chips, PaintPixels: p.paintChips, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+			ui.CustomWidget{AssignTo: &p.chips, PaintPixels: releasingMeasure(p.paintChips), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
 				MinSize: ui.Size{Height: 26}, MaxSize: ui.Size{Height: 26}},
 			ui.Label{Text: "Change these by ticking folders on the Folders tab.", TextColor: mutedText},
 		),
@@ -620,7 +620,7 @@ func (p *pairEditor) filtersPage() ui.TabPage {
 		ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 8}, Children: []ui.Widget{
 			ui.Label{Text: "Try a file name"},
 			ui.LineEdit{AssignTo: &p.tryName, CueBanner: "Reports/2024/summary.pdf", MinSize: ui.Size{Width: 260}, OnTextChanged: p.updateTry},
-			ui.CustomWidget{AssignTo: &p.tryChip, PaintPixels: p.paintTry, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+			ui.CustomWidget{AssignTo: &p.tryChip, PaintPixels: releasingMeasure(p.paintTry), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
 				MinSize: ui.Size{Height: 24, Width: 280}, MaxSize: ui.Size{Height: 24}},
 			ui.HSpacer{},
 		}},

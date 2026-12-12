@@ -187,10 +187,10 @@ func (card *pairCard) widget(c *pairCards) ui.Composite {
 			AssignTo: &card.body, Background: ui.SolidColorBrush{Color: base100},
 			Layout: ui.HBox{Margins: ui.Margins{Left: 16, Top: 12, Right: 16, Bottom: 12}, Spacing: 16},
 			Children: []ui.Widget{
-				ui.CustomWidget{AssignTo: &card.face, PaintPixels: func(canvas *walk.Canvas, _ walk.Rectangle) error {
+				ui.CustomWidget{AssignTo: &card.face, PaintPixels: releasingMeasure(func(canvas *walk.Canvas, _ walk.Rectangle) error {
 					card.paint(canvas, c)
 					return nil
-				}, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true, StretchFactor: 10,
+				}), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true, StretchFactor: 10,
 					MinSize: ui.Size{Height: cardFaceHeight}, MaxSize: ui.Size{Height: cardFaceHeight}},
 				ui.Composite{Layout: ui.VBox{MarginsZero: true}, Children: []ui.Widget{
 					ui.Composite{Layout: ui.HBox{MarginsZero: true, Spacing: 8}, Children: []ui.Widget{

@@ -39,7 +39,7 @@ const (
 
 func (n *navRail) widget() ui.CustomWidget {
 	return ui.CustomWidget{
-		AssignTo: &n.control, PaintPixels: n.paint, PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
+		AssignTo: &n.control, PaintPixels: releasingMeasure(n.paint), PaintMode: ui.PaintBuffered, InvalidatesOnResize: true,
 		MinSize: ui.Size{Width: railWidth}, MaxSize: ui.Size{Width: railWidth}, Style: win.WS_TABSTOP,
 	}
 }
