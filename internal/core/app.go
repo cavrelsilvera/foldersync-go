@@ -404,6 +404,8 @@ func (a *App) client(ctx context.Context, cfg config.Config, protocol, id string
 		}
 		c.SetLimiters(a.limiters(profile))
 		return c, nil
+	case config.ProtocolNetwork:
+		return networkClient(profile)
 	}
 	server := profile.WebDAV
 	if server.URL == "" {
@@ -831,6 +833,9 @@ func (a *App) SavePairWith(ctx context.Context, p config.Pair, onPathChange stri
 	profile, found := findConnection(a.cfg.Get(), p.Protocol(), p.ConnectionID)
 	if !found || p.Protocol() != config.ProtocolWebDAV && connectionAddress(profile) == "" {
 		return p, errors.New("set up the selected connection before saving this pair")
+	}
+	if err := checkNetworkOverlap(profile, p); err != nil {
+		return p, err
 	}
 	if changedConnection && onPathChange == ChangeMove {
 		return p, errors.New("switching connections requires comparing the pair from scratch")
