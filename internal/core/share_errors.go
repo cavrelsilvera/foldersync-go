@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -29,9 +30,22 @@ func networkPath(p string) bool {
 		strings.HasPrefix(strings.ToUpper(p), `\\?\UNC\`)
 }
 
-// shareName is \\server\share of a network path, for messages.
+// onShare reports whether p is a network path or on a mapped network drive.
+func onShare(p string) bool { return networkPath(p) || networkDrive(p) }
+
+// shareName is \\server\share of a network path, or the drive (Z:) of a
+// mapped network drive, for messages.
 func shareName(p string) string {
-	parts := strings.SplitN(strings.TrimPrefix(p, `\\`), `\`, 3)
+	if !networkPath(p) {
+		if v := filepath.VolumeName(p); v != "" {
+			return v
+		}
+	}
+	rest := strings.TrimPrefix(p, `\\`)
+	if strings.HasPrefix(strings.ToUpper(p), `\\?\UNC\`) {
+		rest = p[len(`\\?\UNC\`):]
+	}
+	parts := strings.SplitN(rest, `\`, 3)
 	if len(parts) >= 2 {
 		return `\\` + parts[0] + `\` + parts[1]
 	}
@@ -53,13 +67,13 @@ func describeShareError(err error, p string) (Friendly, bool) {
 			fmt.Sprintf("Windows couldn't sign in to the network folder %s.", shareName(p)),
 			"Open it once in File Explorer and sign in, then sync again. FolderSync uses the same Windows sign-in.",
 		), true
-	case networkPath(p) && (friendlyErrnoIs(err, 5) || errors.Is(err, os.ErrPermission)):
+	case onShare(p) && (friendlyErrnoIs(err, 5) || errors.Is(err, os.ErrPermission)):
 		hint := "Ask the owner of the share for access, then sync again."
 		if strings.HasSuffix(shareName(p), "$") {
 			hint = "Shares like C$ or D$ need an administrator account on that computer. Use a regular share, or sign in to Windows with an administrator account there."
 		}
 		return friendlyMessage(fmt.Sprintf("Your Windows account isn't allowed to use %s.", shareName(p)), hint), true
-	case networkPath(p) && errors.Is(err, os.ErrNotExist):
+	case onShare(p) && errors.Is(err, os.ErrNotExist):
 		return friendlyMessage(
 			fmt.Sprintf("%s doesn't exist on the network folder %s.", p, shareName(p)),
 			"Check the path in the pair, or whether the folder was moved on that computer.",

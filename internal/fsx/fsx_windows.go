@@ -32,6 +32,13 @@ func ID(path string, fi os.FileInfo) string {
 	if err != nil {
 		return ""
 	}
+	return fileID(d)
+}
+
+func fileID(d windows.ByHandleFileInformation) string {
+	if d.FileIndexHigh == 0 && d.FileIndexLow == 0 {
+		return "" // some network shares report no file index
+	}
 	return fmt.Sprintf("%d:%d:%d", d.VolumeSerialNumber, d.FileIndexHigh, d.FileIndexLow)
 }
 
