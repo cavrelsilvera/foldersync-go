@@ -4,7 +4,19 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
+
+// A share without file indexes must not make every folder look the same.
+func TestFileIDUnknownWithoutIndex(t *testing.T) {
+	if id := fileID(windows.ByHandleFileInformation{VolumeSerialNumber: 7}); id != "" {
+		t.Fatalf("id without file index = %q, want unknown", id)
+	}
+	if id := fileID(windows.ByHandleFileInformation{VolumeSerialNumber: 7, FileIndexLow: 9}); id != "7:0:9" {
+		t.Fatalf("id = %q", id)
+	}
+}
 
 // The upload's own handle never stops another program from renaming the file.
 func TestOpenSourceLetsOthersRenameTheFile(t *testing.T) {
