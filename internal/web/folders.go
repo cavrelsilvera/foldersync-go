@@ -10,8 +10,8 @@ import (
 // The folder tree and the file name check of the pair form. Each request
 // carries the pair as the form shows it, so nothing is saved until Save.
 
-// pairSubfolders lists one level of the source side: the server for
-// download-only pairs, this machine otherwise.
+// pairSubfolders lists one level of the folder tree: the sides
+// core.TreeSides names for the pair as the form shows it.
 func (s *Server) pairSubfolders(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Pair config.Pair `json:"pair"`
@@ -21,13 +21,7 @@ func (s *Server) pairSubfolders(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, err)
 		return
 	}
-	var rows []core.Subfolder
-	var err error
-	if in.Pair.Direction == config.DirDownload {
-		rows, err = s.app.ListRemoteSubfolders(r.Context(), in.Pair, in.Rel)
-	} else {
-		rows, err = core.ListSubfolders(in.Pair, in.Rel)
-	}
+	rows, err := s.app.ListPairSubfolders(r.Context(), in.Pair, in.Rel)
 	if rows == nil {
 		rows = []core.Subfolder{}
 	}

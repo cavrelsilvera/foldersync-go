@@ -2,10 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -212,8 +214,73 @@ func WhyLeftOut(p config.Pair, rel string) (string, error) {
 	return "", nil
 }
 
-// ListRemoteSubfolders is ListSubfolders for the server side, used for
-// download-only pairs, whose source is the server.
+// TreeSides reports which sides the folder tree lists for a pair: the side
+// files come from, and also the other side when the sync can change or
+// delete folders there (two-way, and mirror either way), so every folder
+// the sync would touch can be unticked.
+func TreeSides(p config.Pair) (local, server bool) {
+	switch {
+	case p.Direction == config.DirUpload && p.OneWayMode != config.ModeMirror:
+		return true, false
+	case p.Direction == config.DirDownload && p.OneWayMode != config.ModeMirror:
+		return false, true
+	}
+	return true, true
+}
+
+// ListPairSubfolders lists one level of the folder tree for the pair as
+// edited: the sides TreeSides names, merged by name. A side whose folder is
+// not filled in yet is left out. A local folder that does not exist yet is
+// empty; a server that cannot be read is an error, so the tree never hides
+// the folders the sync would bring in.
+func (a *App) ListPairSubfolders(ctx context.Context, p config.Pair, rel string) ([]Subfolder, error) {
+	local, server := TreeSides(p)
+	local = local && strings.TrimSpace(p.Local) != ""
+	server = server && strings.TrimSpace(p.Remote) != ""
+	if !local && !server {
+		return nil, errors.New("choose the folder first")
+	}
+	var mine, theirs []Subfolder
+	if local {
+		rows, err := ListSubfolders(p, rel)
+		if err != nil && !(server && errors.Is(err, fs.ErrNotExist)) {
+			return nil, err
+		}
+		mine = rows
+	}
+	if server {
+		rows, err := a.ListRemoteSubfolders(ctx, p, rel)
+		if err != nil {
+			return nil, err
+		}
+		theirs = rows
+	}
+	return mergeSubfolders(mine, theirs), nil
+}
+
+// mergeSubfolders joins the two sides' rows, one row per folder, sorted by
+// name. A folder on both sides keeps the local row, which knows about links.
+func mergeSubfolders(local, server []Subfolder) []Subfolder {
+	out := slices.Clone(local)
+	for _, row := range server {
+		if !slices.ContainsFunc(local, func(l Subfolder) bool { return sameFolderName(l.Name, row.Name) }) {
+			out = append(out, row)
+		}
+	}
+	slices.SortFunc(out, func(a, b Subfolder) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out
+}
+
+// sameFolderName follows the excluded-folder matching: letter case counts
+// except on Windows.
+func sameFolderName(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// ListRemoteSubfolders is ListSubfolders for the server side.
 func (a *App) ListRemoteSubfolders(ctx context.Context, p config.Pair, rel string) ([]Subfolder, error) {
 	if rel != "" {
 		clean, err := config.CleanFolder(rel)

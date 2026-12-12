@@ -103,7 +103,7 @@ type pairEditor struct {
 	filterError                              bool
 	tabs                                     *walk.TabWidget
 	tree                                     folderTree
-	treeRemote                               bool // the tree lists the server side
+	treeLocal, treeServer                    bool // the sides the tree lists
 	keys                                     []string
 	job                                      uiJob
 	profiles                                 []core.ConnectionSummary
@@ -258,36 +258,47 @@ func (p *pairEditor) subfoldersChanged() {
 	p.treeChanged()
 }
 
-// loadTree lists the source side: the server for download-only pairs,
-// this computer otherwise.
+// treeSides is which sides the tree lists for the direction and mode now
+// chosen; see core.TreeSides.
+func (p *pairEditor) treeSides() (local, server bool) {
+	pair := config.Pair{Direction: directions[max(0, p.direction.CurrentIndex())], OneWayMode: p.modeKey()}
+	return core.TreeSides(pair)
+}
+
+// loadTree lists the sides core.TreeSides names: the source, and the
+// destination too when the sync can delete there.
 func (p *pairEditor) loadTree() {
-	if p.tree.control == nil || p.direction == nil {
+	if p.tree.control == nil || p.direction == nil || p.mode == nil {
 		return
 	}
-	p.treeRemote = p.direction.CurrentIndex() == 1
+	local, server := p.treeSides()
+	p.treeLocal, p.treeServer = local, server
 	p.tree.setEnabled(p.subfolders.Checked())
-	if p.treeRemote {
-		p.tree.sizes = false
-		p.tree.source = func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error) {
-			return p.owner.app.ListRemoteSubfolders(ctx, pair, rel)
+	localDir := strings.TrimSpace(p.local.Text())
+	// The default connections have no ID, so test the selection itself.
+	hasServer := p.connection.CurrentIndex() >= 0 && strings.TrimSpace(p.remote.Text()) != ""
+	direction, mode := directions[max(0, p.direction.CurrentIndex())], p.modeKey()
+	p.tree.sizes = local
+	p.tree.source = func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error) {
+		pair.Direction, pair.OneWayMode = direction, mode
+		if !hasServer {
+			pair.Remote = ""
 		}
-		root := ""
-		if p.selectedConnection() != "" && strings.TrimSpace(p.remote.Text()) != "" {
-			root = remotePath(p.remote.Text())
-		}
-		p.tree.load(root)
-	} else {
-		p.tree.sizes = true
-		p.tree.source = func(ctx context.Context, pair config.Pair, rel string) ([]core.Subfolder, error) {
-			return core.ListSubfolders(pair, rel)
-		}
-		p.tree.load(strings.TrimSpace(p.local.Text()))
+		return p.owner.app.ListPairSubfolders(ctx, pair, rel)
 	}
+	root := ""
+	switch {
+	case local && localDir != "":
+		root = localDir
+	case server && hasServer:
+		root = remotePath(p.remote.Text())
+	}
+	p.tree.load(root)
 	p.treeChanged()
 }
 
 func (p *pairEditor) remoteEdited() {
-	if p.treeRemote {
+	if p.treeServer {
 		p.loadTree()
 	}
 }
@@ -295,7 +306,15 @@ func (p *pairEditor) remoteEdited() {
 func (p *pairEditor) connectionChanged() {
 	p.updateControls()
 	p.invalidateRoute()
-	if p.treeRemote {
+	if p.treeServer {
+		p.loadTree()
+	}
+}
+
+// reloadTreeForSides reloads the tree when the direction or mode changes
+// the sides it lists.
+func (p *pairEditor) reloadTreeForSides() {
+	if local, server := p.treeSides(); local != p.treeLocal || server != p.treeServer {
 		p.loadTree()
 	}
 }
@@ -490,13 +509,10 @@ func (p *pairEditor) directionChanged() {
 	if p.mode == nil {
 		return
 	}
-	wasRemote := p.treeRemote
 	p.setModes(p.modeKey())
 	p.updateControls()
 	p.invalidateRoute()
-	if wasRemote != (p.direction.CurrentIndex() == 1) {
-		p.loadTree()
-	}
+	p.reloadTreeForSides()
 }
 
 // modeChanged explains Move once, the first time a pair is set to it.
@@ -518,6 +534,7 @@ func (p *pairEditor) modeChanged() {
 		}
 	}
 	p.updateRuleHelp()
+	p.reloadTreeForSides()
 }
 
 func (p *pairEditor) updateMove() {

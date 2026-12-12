@@ -444,14 +444,27 @@ function modeChanged() {
 
 // ---- folder tree: one level at a time, unticked folders are excluded ----
 let tree = { roots: [], exclude: [], gen: 0 };
-const treeSource = () => $('pDirection').value === 'download' ? $('pRemote').value.trim() : $('pLocal').value.trim();
+// The sides the tree lists, as core.TreeSides: the source, plus the other
+// side when the sync can delete there.
+function treeSides() {
+  const dir = $('pDirection').value, mirror = $('pMode').value === 'mirror';
+  return (dir !== 'download' || mirror ? 'L' : '') + (dir !== 'upload' || mirror ? 'S' : '');
+}
+
+function treeSource() {
+  const local = $('pLocal').value.trim(), remote = $('pRemote').value.trim();
+  const server = $('pConnection').selectedIndex >= 0 ? remote : '';
+  return tree.sides.includes('L') && local ? local : tree.sides.includes('S') ? server : '';
+}
+
+const treeUses = side => (tree.sides || '').includes(side);
 
 async function loadTree() {
+  tree.sides = treeSides();
   const gen = ++tree.gen, root = treeSource();
-  tree.download = $('pDirection').value === 'download';
   tree.roots = [];
   $('pTreeTitle').textContent = root ? 'Subfolders of ' + root : 'Subfolders';
-  if (!root || ($('pDirection').value === 'download' && !$('pConnection').value)) {
+  if (!root) {
     renderTree('Choose the folder first.');
     return;
   }
@@ -762,17 +775,15 @@ $('syncAll').onclick = () => act('sync-all', {});
 $('pairCancel').onclick = () => $('pairDlg').close();
 $('pairForm').addEventListener('submit', savePair);
 $('pDirection').onchange = () => {
-  const wasDownload = tree.download;
   pairVisibility();
-  tree.download = $('pDirection').value === 'download';
-  if (wasDownload !== tree.download) loadTree();
+  if (tree.sides !== treeSides()) loadTree();
 };
-$('pMode').onchange = modeChanged;
+$('pMode').onchange = () => { modeChanged(); if (tree.sides !== treeSides()) loadTree(); };
 $('pMovePermanent').onchange = moveVisibility;
-$('pTransport').onchange = () => { pairConnections(''); if (tree.download) loadTree(); };
-$('pConnection').onchange = () => { if (tree.download) loadTree(); };
-$('pLocal').addEventListener('change', () => { if (!tree.download) loadTree(); });
-$('pRemote').addEventListener('change', () => { if (tree.download) loadTree(); });
+$('pTransport').onchange = () => { pairConnections(''); if (treeUses('S')) loadTree(); };
+$('pConnection').onchange = () => { if (treeUses('S')) loadTree(); };
+$('pLocal').addEventListener('change', () => { if (treeUses('L')) loadTree(); });
+$('pRemote').addEventListener('change', () => { if (treeUses('S')) loadTree(); });
 $('pSubfolders').onchange = async () => { await restate(); renderTree(); };
 $('pSystem').addEventListener('change', patternsChanged);
 $('pTry').addEventListener('input', tryName);
@@ -822,7 +833,7 @@ $('browseSelect').onclick = () => {
   $(browse.kind === 'local' ? 'pLocal' : 'pRemote').value = browse.path;
   if (browse.kind === 'local' && !$('pName').value) $('pName').value = browse.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
   $('browseDlg').close();
-  if ((browse.kind === 'remote') === !!tree.download) loadTree();
+  if (treeUses(browse.kind === 'remote' ? 'S' : 'L')) loadTree();
 };
 for (const id of ['srvUrl', 'srvUser', 'srvPass', 'srvLimit', 'srvProxy', 'srvProxyHost', 'srvProxyPort', 'srvProxyUser', 'srvProxyPass']) $(id).addEventListener('input', () => { srvDirty = true; });
 $('srvProxy').addEventListener('change', () => { $('srvProxyManual').hidden = $('srvProxy').value !== 'manual'; });
