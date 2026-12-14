@@ -290,8 +290,13 @@ func (p *pairEditor) loadTree() {
 	}
 	root := ""
 	switch {
+	case local && localDir != "" && server && hasServer:
+		root = localDir + " and " + remotePath(p.remote.Text()) // both sides, merged
 	case local && localDir != "":
 		root = localDir
+		if server {
+			root += " (choose the server folder to list its subfolders too)"
+		}
 	case server && hasServer:
 		root = remotePath(p.remote.Text())
 	}
