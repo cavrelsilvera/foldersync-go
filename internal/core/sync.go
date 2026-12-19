@@ -1018,14 +1018,6 @@ func (r *run) removeRemote(rel string) error {
 	return r.trashRemote(rel)
 }
 
-// removedHow says where removeLocal and removeRemote put a file.
-func (r *run) removedHow() string {
-	if r.pair.DeletePermanently {
-		return "deleted"
-	}
-	return "moved to trash"
-}
-
 // loserFate says what happened to a replaced copy.
 func (r *run) loserFate() string {
 	if r.pair.DeletePermanently {
@@ -1042,7 +1034,11 @@ func (r *run) delLocal(rel string, l litem) error {
 		return err
 	}
 	r.sum.DeletedLocal++
-	r.info("%s local %s (deleted on the server)", r.removedHow(), rel)
+	if r.pair.DeletePermanently {
+		r.info("deleted local %s (deleted on the server)", rel)
+	} else {
+		r.info("moved local %s to trash (deleted on the server)", rel)
+	}
 	return r.db.Delete(r.pair.ID, rel)
 }
 
@@ -1054,7 +1050,11 @@ func (r *run) delRemote(rel string, ri ritem) error {
 		return err
 	}
 	r.sum.DeletedRemote++
-	r.info("%s server %s (deleted on this machine)", r.removedHow(), rel)
+	if r.pair.DeletePermanently {
+		r.info("deleted server %s (deleted on this machine)", rel)
+	} else {
+		r.info("moved server %s to trash (deleted on this machine)", rel)
+	}
 	return r.db.Delete(r.pair.ID, rel)
 }
 
