@@ -62,7 +62,7 @@ func (r *run) moveSource(rel string, d delivery) {
 		r.warn("kept the source of %s: %v", rel, err)
 		return
 	}
-	permanent := r.pair.DeleteSourcePermanently
+	permanent := r.pair.PermanentDelete()
 	var err error
 	switch {
 	case d.upload && permanent:

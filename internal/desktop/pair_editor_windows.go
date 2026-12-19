@@ -93,7 +93,7 @@ type pairEditor struct {
 	includeNote, ignoreNote                  *walk.Label
 	subfolders, rootFiles, systemFiles       *walk.CheckBox
 	movePanel                                *walk.Composite
-	moveOnce, deleteSource                   *walk.CheckBox
+	moveOnce, deleteSource, deletePermanent  *walk.CheckBox
 	trashNote, conflictLabel, modeLabel      *walk.Label
 	trashDays                                *walk.NumberEdit
 	route, chips, tryChip                    *walk.CustomWidget
@@ -453,6 +453,8 @@ func (p *pairEditor) syncPage() ui.TabPage {
 				ui.Label{AssignTo: &p.conflictLabel, Text: "When both sides change"},
 				ui.ComboBox{AssignTo: &p.conflict, Model: conflictLabels, OnCurrentIndexChanged: p.updateRuleHelp},
 				ui.Label{AssignTo: &p.modeHint, NoPrefix: true, TextColor: mutedText},
+				pairCheck(&p.deletePermanent, "Delete permanently instead of moving to .fsync-trash", p.original.DeletePermanently,
+					"Files this pair removes or replaces are deleted right away and cannot be recovered from .fsync-trash."),
 				ui.Composite{AssignTo: &p.movePanel, Visible: false, Layout: ui.VBox{Margins: ui.Margins{Left: 12, Top: 2}, Spacing: 6}, Children: []ui.Widget{
 					pairCheck(&p.moveOnce, "Only once per file version", p.original.MoveSource && p.original.OneWayMode == config.ModeUploadOnce,
 						"Like Copy each version once: a moved file that comes back unchanged is not sent again."),
@@ -482,7 +484,7 @@ func (p *pairEditor) syncPage() ui.TabPage {
 						ToolTipText: "How often automatic sync looks for changes on the server, from 15 to 3600 seconds. Shorter intervals mean more connections to the server."},
 					ui.HSpacer{},
 				}},
-				pairCheck(&p.autoDeletes, "Apply deletions during automatic sync", p.original.AutoDeletes, "Automatically move removed files to trash in two-way or mirror mode. Leave this off to defer those deletions until a manual sync."),
+				pairCheck(&p.autoDeletes, "Apply deletions during automatic sync", p.original.AutoDeletes, "Automatically apply removed files in two-way or mirror mode. Leave this off to defer those deletions until a manual sync."),
 			),
 			pairOptionsGroup("Manual sync and change notices",
 				pairCheck(&p.include, "Include this pair in Sync all", !p.original.Paused, "Include this pair when you click Sync all. Sync selected and automatic sync work independently."),
@@ -557,6 +559,7 @@ func (p *pairEditor) updateMove() {
 	p.movePanel.SetVisible(move)
 	p.moveOnce.SetVisible(p.direction.CurrentIndex() == 0)
 	p.trashNote.SetVisible(!p.deleteSource.Checked())
+	p.deletePermanent.SetVisible(!move)
 }
 
 func (p *pairEditor) updateRuleHelp() {
@@ -856,6 +859,10 @@ func (p *pairEditor) prepareSave() {
 		}
 	}
 	pair.DeleteSourcePermanently = pair.MoveSource && p.deleteSource.Checked()
+	pair.DeletePermanently = p.deletePermanent.Checked()
+	if pair.MoveSource {
+		pair.DeletePermanently = pair.DeleteSourcePermanently
+	}
 	pair.TrashDays = int(p.trashDays.Value())
 	pair.Conflict = conflictModes[max(0, p.conflict.CurrentIndex())]
 	pair.FollowLinks, pair.PreserveHardlinks, pair.Paused = p.follow.Checked(), p.hardLinks.Checked(), !p.include.Checked()

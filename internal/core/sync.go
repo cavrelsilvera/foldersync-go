@@ -1000,15 +1000,49 @@ func (r *run) trashRemote(rel string) error {
 	return r.c.Move(r.ctx, r.rpath(rel), dst)
 }
 
+// removeLocal deletes a local file, or moves it to trash unless the pair
+// deletes permanently.
+func (r *run) removeLocal(rel string) error {
+	if r.pair.DeletePermanently {
+		return os.Remove(r.abs(rel))
+	}
+	return r.trashLocal(rel)
+}
+
+// removeRemote deletes a server file, or moves it to trash on the server
+// unless the pair deletes permanently.
+func (r *run) removeRemote(rel string) error {
+	if r.pair.DeletePermanently {
+		return r.c.Delete(r.ctx, r.rpath(rel))
+	}
+	return r.trashRemote(rel)
+}
+
+// removedHow says where removeLocal and removeRemote put a file.
+func (r *run) removedHow() string {
+	if r.pair.DeletePermanently {
+		return "deleted"
+	}
+	return "moved to trash"
+}
+
+// loserFate says what happened to a replaced copy.
+func (r *run) loserFate() string {
+	if r.pair.DeletePermanently {
+		return "was deleted"
+	}
+	return "went to trash"
+}
+
 func (r *run) delLocal(rel string, l litem) error {
 	if _, err := r.checkLocal(rel, &l); err != nil {
 		return err
 	}
-	if err := r.trashLocal(rel); err != nil {
+	if err := r.removeLocal(rel); err != nil {
 		return err
 	}
 	r.sum.DeletedLocal++
-	r.info("moved local %s to trash (deleted on the server)", rel)
+	r.info("%s local %s (deleted on the server)", r.removedHow(), rel)
 	return r.db.Delete(r.pair.ID, rel)
 }
 
@@ -1016,11 +1050,11 @@ func (r *run) delRemote(rel string, ri ritem) error {
 	if err := r.checkRemote(rel, &ri); err != nil {
 		return err
 	}
-	if err := r.trashRemote(rel); err != nil {
+	if err := r.removeRemote(rel); err != nil {
 		return err
 	}
 	r.sum.DeletedRemote++
-	r.info("moved server %s to trash (deleted on this machine)", rel)
+	r.info("%s server %s (deleted on this machine)", r.removedHow(), rel)
 	return r.db.Delete(r.pair.ID, rel)
 }
 
@@ -1092,10 +1126,10 @@ func (r *run) resolve(rel string, l litem, ri ritem, s *store.Rec) error {
 	}
 	switch r.pair.Direction {
 	case config.DirUpload:
-		r.warn("%s differed on the server; the local copy replaced it and the server copy went to trash", rel)
+		r.warn("%s differed on the server; the local copy replaced it and the server copy %s", rel, r.loserFate())
 		return r.localWins(rel, l, ri)
 	case config.DirDownload:
-		r.warn("%s differed on this machine; the server copy replaced it and the local copy went to trash", rel)
+		r.warn("%s differed on this machine; the server copy replaced it and the local copy %s", rel, r.loserFate())
 		return r.remoteWins(rel, l, ri)
 	}
 	r.sum.Conflicts++
@@ -1109,10 +1143,10 @@ func (r *run) resolve(rel string, l litem, ri ritem, s *store.Rec) error {
 	}
 	switch strategy {
 	case config.ConflictLocal:
-		r.warn("conflict on %s: the local copy won; the server copy went to trash", rel)
+		r.warn("conflict on %s: the local copy won; the server copy %s", rel, r.loserFate())
 		return r.localWins(rel, l, ri)
 	case config.ConflictRemote:
-		r.warn("conflict on %s: the server copy won; the local copy went to trash", rel)
+		r.warn("conflict on %s: the server copy won; the local copy %s", rel, r.loserFate())
 		return r.remoteWins(rel, l, ri)
 	case config.ConflictSkip:
 		r.warn("conflict on %s: both sides changed; nothing was changed", rel)
@@ -1148,6 +1182,9 @@ func (r *run) localWins(rel string, l litem, ri ritem) error {
 	if err := r.checkRemote(rel, &ri); err != nil {
 		return err
 	}
+	if r.pair.DeletePermanently {
+		return r.upload(rel, &ri) // replaces the server copy in place
+	}
 	if err := r.trashRemote(rel); err != nil {
 		return err
 	}
@@ -1160,6 +1197,9 @@ func (r *run) remoteWins(rel string, l litem, ri ritem) error {
 	}
 	if _, err := r.checkLocal(rel, &l); err != nil {
 		return err
+	}
+	if r.pair.DeletePermanently {
+		return r.download(rel, &l, ri) // replaces the local copy in place
 	}
 	if err := r.trashLocal(rel); err != nil {
 		return err

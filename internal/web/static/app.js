@@ -474,6 +474,7 @@ function moveVisibility() {
   $('pMoveWrap').hidden = !move;
   $('pMoveOnceWrap').hidden = direction !== 'upload';
   $('pTrashNote').hidden = $('pMovePermanent').checked;
+  $('pDeletePermanentWrap').hidden = move;
 }
 
 function modeChanged() {
@@ -657,6 +658,7 @@ function openPair(p) {
   $('pRootFiles').checked = !p?.skipRootFiles;
   $('pSystem').checked = !p?.syncTempFiles;
   $('pMovePermanent').checked = !!p?.deleteSourcePermanently;
+  $('pDeletePermanent').checked = !!p?.deletePermanently;
   $('pTrashDays').value = p?.trashDays || 0;
   $('pInclude').value = (p?.include || []).join('\n');
   $('pIgnore').value = (p?.ignore || []).join('\n');
@@ -684,6 +686,7 @@ function formPair() {
     followLinks: $('pFollow').checked, preserveHardlinks: $('pHard').checked,
     skipSubfolders: !$('pSubfolders').checked, skipRootFiles: !$('pRootFiles').checked, syncTempFiles: !$('pSystem').checked,
     moveSource: move, deleteSourcePermanently: move && $('pMovePermanent').checked,
+    deletePermanently: move ? $('pMovePermanent').checked : $('pDeletePermanent').checked,
     trashDays: Math.max(0, Math.round(Number($('pTrashDays').value) || 0)),
     include: filterLines($('pInclude').value), ignore: filterLines($('pIgnore').value),
     excludeFolders: [...tree.exclude] };
