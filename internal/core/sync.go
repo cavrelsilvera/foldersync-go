@@ -47,10 +47,17 @@ type Summary struct {
 }
 
 // MassDeleteError stops a run that would delete most of the tracked files.
-type MassDeleteError struct{ Deletes, Tracked int }
+type MassDeleteError struct {
+	Deletes, Tracked int
+	Permanent        bool // the pair deletes instead of moving to trash
+}
 
 func (e *MassDeleteError) Error() string {
-	return fmt.Sprintf("safety stop: this run would move %d of %d files to trash on one side. Nothing was changed. Check both folders, then use \"Sync and allow deletes\"", e.Deletes, e.Tracked)
+	what := "move %d of %d files to trash"
+	if e.Permanent {
+		what = "permanently delete %d of %d files"
+	}
+	return fmt.Sprintf("safety stop: this run would "+what+" on one side. Nothing was changed. Check both folders, then use \"Sync and allow deletes\"", e.Deletes, e.Tracked)
 }
 
 type kind int
@@ -440,7 +447,7 @@ func (r *run) execute() error {
 				basis = files
 			}
 			if (basis >= 10 && deletes*2 > basis) || (r.mode == automaticSyncWithDeletes && deletes > 0 && deletes == files) {
-				return &MassDeleteError{deletes, basis}
+				return &MassDeleteError{deletes, basis, r.pair.DeletePermanently}
 			}
 		}
 	}

@@ -701,7 +701,9 @@ async function savePair(ev) {
   const p = formPair();
   if (!checkFilters()) return;
   if (p.direction !== 'two-way' && p.oneWayMode === 'mirror' && !(editing && editing.oneWayMode === 'mirror' && editing.direction === p.direction) &&
-      !confirm('Mirror mode moves files to trash on the destination when the source does not have them. Continue?')) return;
+      !confirm(p.deletePermanently
+        ? 'Mirror mode permanently deletes files on the destination when the source does not have them. They do not go to .fsync-trash. Continue?'
+        : 'Mirror mode moves files to trash on the destination when the source does not have them. Continue?')) return;
   try {
     if (editing) {
       msg('pairMsg', 'Checking\u2026');

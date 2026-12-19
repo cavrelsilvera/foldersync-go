@@ -690,7 +690,11 @@ func confirmDisable(owner walk.Form, name string) bool {
 
 func (d *desktop) syncSelected(allow bool) {
 	if pair, ok := d.selected(); ok {
-		if allow && !confirm(d.window, "Allow deletes for this sync?", pair.Status.LastError+"\n\nContinue and move the affected files to trash?") {
+		question := "Continue and move the affected files to trash?"
+		if pair.DeletePermanently {
+			question = "Continue and permanently delete the affected files? They will not go to .fsync-trash and cannot be recovered."
+		}
+		if allow && !confirm(d.window, "Allow deletes for this sync?", pair.Status.LastError+"\n\n"+question) {
 			return
 		}
 		d.report(d.app.SyncNow(pair.ID, allow))

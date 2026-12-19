@@ -778,6 +778,14 @@ func pairOptionsGroup(title string, options ...ui.Widget) ui.GroupBox {
 	}}
 }
 
+// mirrorWarning is the question asked when a pair switches to mirror mode.
+func mirrorWarning(permanent bool) string {
+	if permanent {
+		return "Mirror mode permanently deletes files on the destination when the source does not have them. They do not go to .fsync-trash."
+	}
+	return "Mirror mode moves files to trash on the destination when the source does not have them."
+}
+
 func pairCheck(target **walk.CheckBox, text string, checked bool, tip string) ui.CheckBox {
 	return ui.CheckBox{AssignTo: target, Text: text, Checked: checked, Alignment: ui.AlignHNearVCenter, ToolTipText: tip}
 }
@@ -888,7 +896,7 @@ func (p *pairEditor) prepareSave() {
 	}
 	if pair.Direction != config.DirTwoWay && pair.OneWayMode == config.ModeMirror &&
 		(p.original.OneWayMode != config.ModeMirror || p.original.Direction != pair.Direction) &&
-		!confirm(p.dialog, "Use mirror mode?", "Mirror mode moves files to trash on the destination when the source does not have them.") {
+		!confirm(p.dialog, "Use mirror mode?", mirrorWarning(pair.DeletePermanently)) {
 		return
 	}
 	if p.original.ID == "" || p.original.Local == pair.Local && p.original.Remote == pair.Remote && p.original.Protocol() == pair.Protocol() && p.original.ConnectionID == pair.ConnectionID {

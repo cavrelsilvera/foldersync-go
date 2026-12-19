@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"foldersync/internal/config"
@@ -77,4 +78,13 @@ func TestDeletePermanentlyMovesSourceOut(t *testing.T) {
 	e.want(e.nasPath("a.txt"), "a")
 	e.want(e.locPath("a.txt"), "<missing>")
 	noTrash(t, e)
+}
+
+func TestMassDeleteErrorSaysPermanent(t *testing.T) {
+	if msg := (&MassDeleteError{Deletes: 6, Tracked: 10, Permanent: true}).Error(); !strings.Contains(msg, "permanently delete 6 of 10 files") {
+		t.Fatal(msg)
+	}
+	if msg := (&MassDeleteError{Deletes: 6, Tracked: 10}).Error(); !strings.Contains(msg, "move 6 of 10 files to trash") {
+		t.Fatal(msg)
+	}
 }
